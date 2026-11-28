@@ -6,5 +6,10 @@ export const ClinicInquirySimpleSnippet = defineSnippet<IClinicInquiry, ClinicIn
     keys: {
         _id: {},
         number: {},
+        status: {},
+        requestGroup: {},
+        contactShared: {},
+        // The mapper masks the last name until the patient shares their contact (treatmentPlanMapper).
+        contact: {keys: {firstName: {}, lastName: {}}},
     },
 });

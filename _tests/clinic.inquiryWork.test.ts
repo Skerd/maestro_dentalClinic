@@ -111,11 +111,11 @@ beforeEach(() => asClinic(async () => {
 }));
 
 describe("a request's status at the clinic", {timeout: 60000}, () => {
-    it("starts the review once, counting it as the clinic's first response", () => asClinic(async () => {
+    it("starts the review once, without counting it as an answer the patient saw (DT-19)", () => asClinic(async () => {
         const id = await lead();
         const started = await call("/startReview", {_id: id});
         expect(started.body.status).toBe("in_review");
-        expect(started.body.firstResponseAt).toBeTruthy();
+        expect(started.body.firstResponseAt).toBeUndefined();
         expect((await call("/startReview", {_id: id})).body.error_code).toBe("inquiry_invalid_status");
     }));
 
@@ -167,6 +167,9 @@ describe("assigning a request", {timeout: 60000}, () => {
         expect(assigned.status).toBe(200);
         expect(String((await ClinicInquiry.findById(id))!.assignedTo)).toBe(coordinatorId.toString());
         expect(await timelineOf(id)).toContain("assigned");
+        // The new assignee hears about it (DT-26).
+        expect(alerts).toEqual([{code: "INQUIRY_ASSIGNED", receiverIds: [coordinatorId.toString()], payload: expect.objectContaining({inquiryId: id})}]);
+        alerts.length = 0;
 
         await patientWrites(id, "I take blood thinners, is that a problem?");
         expect(alerts).toEqual([{
@@ -199,6 +202,7 @@ describe("assigning a request", {timeout: 60000}, () => {
         await call("/assign", {_id: id, assignedTo: coordinatorId.toString()});
         await call("/assign", {_id: id});
         expect((await ClinicInquiry.findById(id))!.assignedTo).toBeUndefined();
+        alerts.length = 0;
 
         await patientWrites(id, "Hello?");
         expect(alerts.map((alert) => alert.receiverIds)).toEqual([[watcherId.toString()]]);

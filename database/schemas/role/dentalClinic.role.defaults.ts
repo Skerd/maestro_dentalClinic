@@ -61,13 +61,14 @@ export const dentalClinicDefaultRoles: DefaultRoleDefinition[] = [
         [...CATALOGUE, ...TIME_OFF, ...PATIENTS, ...REQUESTS, ...TRIPS, ...REVIEWS],
         HEALTH,
     ),
-    // Answers estimate requests from abroad: asks for X-rays, talks to the patient, opens their folder.
+    // Answers estimate requests from abroad: asks for X-rays, talks to the patient, opens their folder, and books the
+    // visits of the trips they plan (DT-27).
     clinicRole(
         "Patient Coordinator",
         "clinic_coordinator",
-        "Works the estimate requests from the portal and the clinic's site: answers patients, asks for X-rays and photos, prepares and sends quotes, opens their patient folder and plans their trips. Reads the treatments, team and appointments.",
-        [...REQUESTS, ...PATIENTS, ...PLANS, ...TRIPS],
-        [...CATALOGUE, ...APPOINTMENTS, ...REVIEWS],
+        "Works the estimate requests from the portal and the clinic's site: answers patients, asks for X-rays and photos, prepares and sends quotes, opens their patient folder, plans their trips and books their visits. Reads the treatments and the team.",
+        [...REQUESTS, ...PATIENTS, ...PLANS, ...TRIPS, ...APPOINTMENTS],
+        [...CATALOGUE, ...REVIEWS],
         HEALTH,
     ),
 ];

@@ -576,7 +576,7 @@ describe("the quote document", () => {
             phases: [{title: "Impianti", visits: 2, estimatedDays: 5}],
             lines: [{phase: 1, kind: "treatment", name: "Impianto Straumann", teeth: ["36"], quantity: 1, unitPrice: 700, warrantyYears: 10}],
             depositType: "none",
-            totals: planTotals([{phase: 1, kind: "treatment", name: "x", teeth: [], quantity: 1, unitPrice: 700}], "none"),
+            totals: planTotals([{quantity: 1, unitPrice: 700}], "none"),
             terms: "Pagamento in clinica — garanzia scritta.",
             timeline: [],
         });
@@ -654,6 +654,26 @@ describe("no dead ends for the patient (dental Round 2)", {timeout: 60000}, () =
         await vi.waitFor(() => expect(changed()).toBe(1));
         await edit({arrivalAt: "2027-01-11T10:00:00.000Z", status: "cancelled"});
         await vi.waitFor(() => expect(changed()).toBe(2));
+    }));
+
+    it("goes back to Quoted, not to review, once the patient answers what a quoted request was asked for (DT-17)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        await sentPlan(staffA, atA);
+        expect((await ClinicInquiry.findById(atA))!.status).toBe("quoted");
+        await request(app).post("/api/dentalClinic/clinicInquiry/requestInfo").set(callerHeader(staffA)).send({_id: atA, kinds: ["photos"]});
+        expect((await ClinicInquiry.findById(atA))!.status).toBe("info_requested");
+        const photo = await upload("smile.jpg");
+        await asPatient("/attach", {inquiry: atA, files: [photo._id.toString()], fulfils: ["photos"]});
+        expect((await ClinicInquiry.findById(atA))!.status).toBe("quoted");
+    }));
+
+    it("names a quote's request as the clinic sees it: the last name stays an initial until contact is shared (LV-11)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const id = await sentPlan(staffA, atA);
+        const listed = await asStaff(staffA, "post", "", {limit: 10, offset: 0});
+        const row = listed.body.data.find((entry: {_id: string}) => entry._id === id);
+        expect(row.inquiry).toMatchObject({status: "quoted", contactShared: false, contact: {firstName: "Giulia", lastName: "B."}});
+        expect(JSON.stringify(listed.body)).not.toContain("Bianchi");
     }));
 
     it("tells the patient when the deposit the clinic recorded is complete (DT-06)", () => acrossCompanies(async () => {

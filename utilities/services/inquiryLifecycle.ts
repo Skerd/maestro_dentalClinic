@@ -16,7 +16,7 @@ import type {IClinicInquiry} from "@dentalClinicModule/database/schemas/clinicIn
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import type {ClinicCtx} from "./appointmentBooking";
 import {claimPatientUploads, idsOf, inquiryCompanyId, shareFiles, unshareFiles} from "./inquiryIntake";
-import {notifyInquiryPatient, notifyInquiryStaff} from "./inquiryNotify";
+import {notifyInquiryAssignee, notifyInquiryPatient, notifyInquiryStaff} from "./inquiryNotify";
 import {findOrCreatePatient, keepMedicalHistory} from "./patientRecords";
 import type {IMedicalHistory} from "@dentalClinicModule/database/schemas/shared/medicalHistory";
 
@@ -57,9 +57,14 @@ export function openInfoRequests(inquiry: Pick<IClinicInquiry, "infoRequests">):
     return inquiry.infoRequests.filter((request) => !request.fulfilledAt).map((request) => request.kind);
 }
 
+/**
+ * Staff opened the request: it moves into review. Opening is not an answer, so the response time the portal shows
+ * ("Usually answers in") is set only by what the patient sees: a message, an ask, a quote or a decline (DT-19).
+ */
 export async function startInquiryReview(inquiry: IClinicInquiry, actor: Actor, ctx: ClinicCtx): Promise<void> {
     assertStatus(inquiry, ["new"], ctx.languageCode);
-    markResponded(inquiry, record(inquiry, "review_started", actor));
+    record(inquiry, "review_started", actor);
+    inquiry.status = "in_review";
     await inquiry.save({session: ctx.session});
 }
 
@@ -143,17 +148,22 @@ export async function shareInquiryContact(inquiry: IClinicInquiry, actor: Actor,
     inquiry.contactShared = true;
     record(inquiry, "contact_shared", actor);
     await inquiry.save({session: ctx.session});
+    // The moment to call: the clinic hears at once (DT-26).
+    await notifyInquiryStaff(NotificationEventCodes.INQUIRY_CONTACT_SHARED, inquiry, ctx);
 }
 
 /**
- * Marks what the patient answered as received; once nothing is outstanding the request goes back to the clinic's
- * review. The inquiry is saved by the caller.
+ * Marks what the patient answered as received. Once nothing is outstanding the request goes back to where it was: to
+ * "Quoted" while one of its quotes waits for the patient (DT-17), else to the clinic's review. The inquiry is saved by
+ * the caller.
  */
-export function fulfilInfoRequests(inquiry: IClinicInquiry, kinds: readonly InfoRequestKind[], at: Date): void {
+export async function fulfilInfoRequests(inquiry: IClinicInquiry, kinds: readonly InfoRequestKind[], at: Date, ctx: Pick<ClinicCtx, "session">): Promise<void> {
     for (const request of inquiry.infoRequests) {
         if (!request.fulfilledAt && kinds.includes(request.kind)) request.fulfilledAt = at;
     }
-    if (inquiry.status === "info_requested" && !openInfoRequests(inquiry).length) inquiry.status = "in_review";
+    if (inquiry.status !== "info_requested" || openInfoRequests(inquiry).length) return;
+    const quoted = await treatmentPlanService.exists({inquiry: inquiry._id, status: "sent", deletedAt: null}, {session: ctx.session});
+    inquiry.status = quoted ? "quoted" : "in_review";
 }
 
 /**
@@ -174,7 +184,7 @@ export async function attachInquiryFiles(
     // Shared first: an inquiry may only reference files its clinic can open (D104).
     await shareFiles(added, [inquiryCompanyId(inquiry)], ctx);
     inquiry.set("files", [...idsOf(inquiry.files), ...added]);
-    fulfilInfoRequests(inquiry, fulfils, record(inquiry, "files_added", input));
+    await fulfilInfoRequests(inquiry, fulfils, record(inquiry, "files_added", input), ctx);
     inquiry.unreadForClinic += 1;
     await inquiry.save({session: ctx.session});
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_FILES_ADDED, inquiry, ctx);
@@ -195,6 +205,7 @@ export async function assignInquiry(inquiry: IClinicInquiry, input: Actor & {ass
     inquiry.set("assignedTo", input.assignedTo ? new ObjectId(input.assignedTo) : undefined);
     record(inquiry, "assigned", input);
     await inquiry.save({session: ctx.session});
+    await notifyInquiryAssignee(inquiry, input.userId ? String(input.userId) : undefined, ctx);
 }
 
 /**
@@ -270,11 +281,7 @@ export async function submitMedicalHistory(
     if (!open.length && !chosen.length) throw apiValidationException("inquiry_invalid_status", "", null, ctx.languageCode);
     for (const inquiry of open) {
         inquiry.set("medicalHistory", history);
-        const at = record(inquiry, "medical_history", {...input, now});
-        for (const request of inquiry.infoRequests) {
-            if (!request.fulfilledAt && request.kind === "medical_history") request.fulfilledAt = at;
-        }
-        if (inquiry.status === "info_requested" && !openInfoRequests(inquiry).length) inquiry.status = "in_review";
+        await fulfilInfoRequests(inquiry, ["medical_history"], record(inquiry, "medical_history", {...input, now}), ctx);
         inquiry.unreadForClinic += 1;
         await inquiry.save({session: ctx.session});
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_MEDICAL_HISTORY, inquiry, ctx);

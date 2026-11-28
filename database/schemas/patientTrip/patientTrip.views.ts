@@ -174,6 +174,12 @@ export const patientTripSheetView: ViewConfig = {
                 },
             ],
         },
+        {
+            // The patient's appointments between arrival and departure; the list checks its own model's access (DT-27).
+            render: "#SheetGroup",
+            props: {title: "visitsGroup"},
+            children: [{render: "#TripAppointments", field: {name: "_id", widget: "#TripAppointments"}}],
+        },
         lifecycleSheetGroup,
     ],
 };

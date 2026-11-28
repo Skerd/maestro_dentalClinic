@@ -50,6 +50,13 @@ function totalsToDTO(plan: ITreatmentPlan) {
     return {subtotal, discount, total, deposit};
 }
 
+/** The request the quote answers, its patient's last name masked as on the request itself until contact is shared. */
+function inquiryOfPlan(plan: ITreatmentPlan): ClinicInquirySimple | undefined {
+    const inquiry = mapSnippet<ClinicInquirySimple>()(plan.inquiry, ClinicInquirySimpleSnippet);
+    if (!inquiry?.contact?.lastName || inquiry.contactShared) return inquiry;
+    return {...inquiry, contact: {...inquiry.contact, lastName: `${inquiry.contact.lastName.charAt(0)}.`}};
+}
+
 export function treatmentPlanToDTO(plan: ITreatmentPlan): TreatmentPlan {
     const currency = mapSnippet<CurrencySimple>()(plan.currency, CurrencySimpleSnippet);
     const decimals = decimalsOf(currency);
@@ -57,7 +64,7 @@ export function treatmentPlanToDTO(plan: ITreatmentPlan): TreatmentPlan {
         _id: plan._id.toString(),
         number: plan.number,
         status: plan.status,
-        inquiry: mapSnippet<ClinicInquirySimple>()(plan.inquiry, ClinicInquirySimpleSnippet),
+        inquiry: inquiryOfPlan(plan),
         patient: mapSnippet<PatientSimple>()(plan.patient, PatientSimpleSnippet),
         optionLabel: plan.optionLabel,
         version: plan.version,

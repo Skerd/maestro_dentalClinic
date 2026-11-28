@@ -375,3 +375,23 @@ describe("answering what the clinic asked for, and who hears about it (dental Ro
         expect(await clinicAlertReceivers(clinicA, [listed])).toEqual([listed.toString()]);
     }));
 });
+
+describe("the request inbox (dental Round 3)", {timeout: 60000}, () => {
+    it("lists a tab's statuses only, and dates when each unanswered request should be answered (LV-07)", () => acrossCompanies(async () => {
+        const {body} = await sendRequest();
+        const atA = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicA});
+        const list = (tab?: string) => request(app).post("/api/dentalClinic/clinicInquiry").set(callerHeader(staffA)).send({limit: 10, offset: 0, ...(tab ? {tab} : {})});
+
+        const needsAnswer = await list("needsAnswer");
+        expect(needsAnswer.body.total).toBe(1);
+        expect(needsAnswer.body.data[0].answerBy).toBeTruthy();
+        expect((await list("quoted")).body.total).toBe(0);
+        expect((await list("nonsense")).body.error_code).toBe("form_not_correct");
+
+        await asClinic(staffA, "/decline", {_id: atA!._id.toString()});
+        expect((await list("needsAnswer")).body.total).toBe(0);
+        const closed = await list("closed");
+        expect(closed.body.total).toBe(1);
+        expect(closed.body.data[0].answerBy).toBeUndefined();
+    }));
+});

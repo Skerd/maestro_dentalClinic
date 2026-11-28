@@ -59,6 +59,18 @@ export async function notifyInquiryStaff(
     });
 }
 
+/** The person a request was just assigned to hears about it, unless they assigned it to themselves (DT-26). */
+export async function notifyInquiryAssignee(inquiry: IClinicInquiry, assignedBy: string | undefined, ctx: NotifyCtx): Promise<void> {
+    const assignee = nestedEntityToRef(inquiry.assignedTo);
+    if (!assignee || String(assignee) === assignedBy) return;
+    await runAfterCommit(ctx.session, async () => {
+        emitNotificationEvent(NotificationEventCodes.INQUIRY_ASSIGNED, {
+            receiverIds: [String(assignee)],
+            payload: {companyId: String(nestedEntityToRef(inquiry.company)), languageCode: ctx.languageCode, inquiryId: inquiry._id.toString(), number: inquiry.number},
+        });
+    });
+}
+
 /**
  * Email to a portal patient about their request at one clinic, after the caller's transaction
  * commits, through its kind's Kafka topic (D188). Leads the clinic entered itself have no portal case, so nothing is sent for them.

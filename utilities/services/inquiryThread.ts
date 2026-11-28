@@ -70,7 +70,7 @@ export async function postInquiryMessage(
     inquiry[UNREAD_FIELD[otherSide(input.from)]] += 1;
     if (input.from === "clinic") markResponded(inquiry, now);
     // "Anything else" the clinic asked for is answered in words as well as in files (DT-07).
-    else fulfilInfoRequests(inquiry, ["other"], now);
+    else await fulfilInfoRequests(inquiry, ["other"], now, ctx);
     await inquiry.save({session: ctx.session});
 
     if (input.from === "patient") {
