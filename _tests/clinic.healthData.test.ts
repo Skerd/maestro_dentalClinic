@@ -40,6 +40,7 @@ import TreatmentPlan from "@dentalClinicModule/database/schemas/treatmentPlan/tr
 import {dentalClinicDefaultRoles} from "@dentalClinicModule/database/schemas/role/dentalClinic.role.defaults";
 import type {IMedicalHistory} from "@dentalClinicModule/database/schemas/shared/medicalHistory";
 import {keepMedicalHistory} from "@dentalClinicModule/utilities/services/patientRecords";
+import {MEDICAL_HISTORY_QUESTIONS} from "armonia/src/modules/dentalClinic/constants";
 
 const clinicId = new ObjectId();
 const asClinic = <T>(fn: () => PromiseLike<T>): Promise<T> => withTenant(clinicId, fn);
@@ -71,6 +72,7 @@ const isHealthTag = (tag: string) => /^patients\[.*:medicalHistory/.test(tag)
     || /^clinicinquiries\[.*:(medicalHistory|files|description)/.test(tag)
     || /^clinicmessages\[.*:(body|attachments)/.test(tag);
 
+let clinicAdmin: TestCaller;
 let receptionist: TestCaller;
 let dentist: TestCaller;
 let coordinator: TestCaller;
@@ -88,6 +90,7 @@ beforeAll(async () => {
     const caller = async (slug: string): Promise<TestCaller> => ({
         userId: new ObjectId().toString(), companyId: clinicId.toString(), isAdmin: false, permissions: await tagsOf(role(slug)),
     });
+    clinicAdmin = await caller("clinic_admin");
     receptionist = await caller("clinic_receptionist");
     dentist = await caller("clinic_dentist");
     coordinator = await caller("clinic_coordinator");
@@ -205,6 +208,29 @@ describe("the folder's questionnaire", {timeout: 60000}, () => {
         const newer = (await Patient.findById(patientId))!.medicalHistory!;
         expect(newer.answers[0]).toMatchObject({question: "diabetes", answer: "no"});
         expect(newer.answers[0]!.detail).toBeUndefined();
+    }));
+});
+
+describe("filling in the questionnaire at the desk (LV-06)", {timeout: 60000}, () => {
+    const answers = MEDICAL_HISTORY_QUESTIONS.map((question) => ({question, answer: question === "allergies" ? "yes" : "no", detail: "Penicillin"}));
+    const record = (caller: TestCaller, body: Record<string, unknown> = {}) =>
+        post(caller, "/api/dentalClinic/patient/recordMedicalHistory", {_id: patientId, answers, medications: "Ibuprofen", signedName: "Giulia Bianchi", ...body});
+
+    it("saves the signed answers to the folder, details only where the answer is not \"no\"", () => asClinic(async () => {
+        const saved = await record(clinicAdmin);
+        expect(saved.status).toBe(200);
+        expect(saved.body.medicalHistory).toMatchObject({signedName: "Giulia Bianchi", medications: "Ibuprofen"});
+        const stored = (await Patient.findById(patientId))!.medicalHistory!;
+        expect(stored.answers).toHaveLength(MEDICAL_HISTORY_QUESTIONS.length);
+        expect(stored.answers.find((row) => row.question === "allergies")).toMatchObject({answer: "yes", detail: "Penicillin"});
+        expect(stored.answers.find((row) => row.question === "diabetes")!.detail).toBeUndefined();
+    }));
+
+    it("refuses whoever may not read medical histories, and a questionnaire with a question left out", () => asClinic(async () => {
+        const before = (await Patient.findById(patientId))!.medicalHistory!.submittedAt;
+        expect((await record(receptionist)).body.error_code).toBe("user_permissions_not_sufficient");
+        expect((await record(clinicAdmin, {answers: answers.slice(1)})).status).toBe(400);
+        expect((await Patient.findById(patientId))!.medicalHistory!.submittedAt).toEqual(before);
     }));
 });
 

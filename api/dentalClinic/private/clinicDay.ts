@@ -14,7 +14,11 @@ import type {ClinicDayResponse} from "armonia/src/modules/dentalClinic/api/denta
 import Appointment from "@dentalClinicModule/database/schemas/appointment/appointment";
 import type {IClinicLocation} from "@dentalClinicModule/database/schemas/clinicLocation/clinicLocation";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
-import {workingIntervals} from "@dentalClinicModule/utilities/services/clinicAvailability";
+import {availableSlots, eligiblePractitioners, workingIntervals} from "@dentalClinicModule/utilities/services/clinicAvailability";
+import {loadBookingTargets} from "@dentalClinicModule/utilities/services/appointmentBooking";
+import {clinicSlotsFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/public/clinicStorefront/clinicStorefront.form.validators";
+import type {ClinicSlotsFormType} from "armonia/src/modules/dentalClinic/api/dentalClinic/public/clinicStorefront/clinicStorefront.forms";
+import type {ClinicSlotsResponse} from "armonia/src/modules/dentalClinic/api/dentalClinic/public/clinicStorefront/clinicStorefront.response.types";
 import {appointmentScopeFilter} from "@dentalClinicModule/utilities/services/clinicAccess";
 
 import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service";
@@ -30,6 +34,9 @@ import {scheduleExceptionService} from "@dentalClinicModule/database/schemas/sch
  */
 export const basePath = "/api/dentalClinic/clinicDay";
 export const router = Router();
+
+/** Staff book as far ahead as they like; the slot list still needs a horizon. */
+const STAFF_MAX_ADVANCE_DAYS = 730;
 
 const iso = ({start, end}: {start: Date; end: Date}) => ({start: start.toISOString(), end: end.toISOString()});
 
@@ -57,10 +64,13 @@ router.post(
         const earliest = new Date(Math.min(...[...days.values()].map((day) => day.start.getTime())));
         const latest = new Date(Math.max(...[...days.values()].map((day) => day.end.getTime())));
 
+        // A dentist with a linked login sees their own column only: colleagues' columns would show their hours without
+        // their bookings, so they looked free and offered "Book here" (DS-34).
+        const scope = await appointmentScopeFilter(company._id, actionUserCtx);
         const [config, practitioners, appointments, exceptions] = locations.length
             ? await Promise.all([
                 clinicConfigService.findForCompany(company._id),
-                practitionerService.find({company: company._id, locations: {$in: locations.map((location) => location._id)}, isActive: true, deletedAt: null}, {}, undefined, undefined, {sortOrder: 1, displayName: 1}),
+                practitionerService.find({company: company._id, locations: {$in: locations.map((location) => location._id)}, isActive: true, deletedAt: null, ...(scope.practitioner ? {_id: scope.practitioner} : {})}, {}, undefined, undefined, {sortOrder: 1, displayName: 1}),
                 appointmentService.find({
                     company: company._id,
                     location: {$in: locations.map((location) => location._id)},
@@ -68,7 +78,7 @@ router.post(
                     startAt: {$lt: latest},
                     endAt: {$gt: earliest},
                     status: {$ne: "cancelled"},
-                    ...(await appointmentScopeFilter(company._id, actionUserCtx)),
+                    ...scope,
                 }, {}, undefined, undefined, {startAt: 1}),
                 scheduleExceptionService.find({
                     company: company._id,
@@ -125,5 +135,35 @@ router.post(
                 })),
             },
         };
+    }),
+);
+
+/**
+ * Free start times for staff (DS-07): the online booking's slot engine with the staff rules (no online notice, any
+ * date ahead), for the booking form and the move dialog. Advisory: booking checks again under the dentist's lock.
+ */
+router.post(
+    "/slots",
+    authMW("private"),
+    rateLimiter({windowMs: 60000, max: 120}),
+    validateFormZod(clinicSlotsFormSchema),
+    asyncHandler(async (params: AuthenticatedMWType & ClinicSlotsFormType): Promise<ClinicSlotsResponse> => {
+        const {company, actionUserCtx, languageCode} = params;
+        const readFields = SchemaGuard.sanitizeFields(Appointment, getModelCollectedData("appointments").readFields!, "read", actionUserCtx, languageCode);
+        if (!readFields.startAt) throw apiValidationException("user_permissions_not_sufficient", "", null, languageCode);
+        const config = await clinicConfigService.getOrCreateForCompany(company._id, {languageCode});
+        const {service, location} = await loadBookingTargets(company._id, params, {languageCode, online: false});
+        const practitioners = await eligiblePractitioners({companyId: company._id, serviceId: service._id, locationId: location._id, practitionerId: params.practitioner, online: false});
+        const days = await availableSlots({
+            companyId: company._id,
+            rules: {slotIntervalMinutes: config.slotIntervalMinutes, minNoticeHours: 0, maxAdvanceDays: STAFF_MAX_ADVANCE_DAYS},
+            service,
+            location,
+            practitioners,
+            fromDate: params.fromDate,
+            days: params.days,
+            now: new Date(),
+        });
+        return {data: {timezone: location.timezone, days}};
     }),
 );

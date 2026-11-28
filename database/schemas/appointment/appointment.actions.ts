@@ -6,19 +6,13 @@ import type {TransactionRequiredParams} from "@coreModule/utilities/middlewares/
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {validateSingleForm} from "armonia/src/modules/core/utilities/zod/shared.validator";
 import type {Appointment as AppointmentDto} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.dto";
-import {cancelAppointmentFormSchema, rescheduleAppointmentFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.form.validators";
-import type {CancelAppointmentFormType, RescheduleAppointmentFormType} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.forms";
+import {cancelAppointmentFormSchema, correctAppointmentContactFormSchema, rescheduleAppointmentFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.form.validators";
+import type {CancelAppointmentFormType, CorrectAppointmentContactFormType, RescheduleAppointmentFormType} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.forms";
 import Appointment, {type IAppointment} from "./appointment";
 import {clinicConfigService} from "../clinicConfig/clinicConfig.service";
 import {appointmentToDTO} from "@dentalClinicModule/utilities/mappers/appointment/appointmentMapper.dto";
 import {assertAppointmentAccess} from "@dentalClinicModule/utilities/services/clinicAccess";
-import {
-    cancelAppointment,
-    completeAppointment,
-    confirmAppointment,
-    markNoShow,
-    rescheduleAppointment,
-} from "@dentalClinicModule/utilities/services/appointmentLifecycle";
+import {cancelAppointment, completeAppointment, confirmAppointment, correctAppointmentContact, markArrived, markNoShow, rescheduleAppointment} from "@dentalClinicModule/utilities/services/appointmentLifecycle";
 
 type ActionParams<F> = TransactionRequiredParams & F;
 
@@ -83,6 +77,22 @@ export class AppointmentActions {
     async complete(params: ActionParams<{_id: string}>): Promise<AppointmentDto> {
         const appointment = await loadAppointment(params);
         await completeAppointment(appointment, {by: "staff", userId: params.actionUserCtx.userId}, ctxOf(params));
+        return toDto(appointment, params);
+    }
+
+    /** A wrong email or phone put right; the patient's folder follows (DS-04). */
+    @action({auth: "private", transaction: true, rateLimit: {windowMs: 60000, max: 30}, schema: correctAppointmentContactFormSchema})
+    async correctContact(params: ActionParams<CorrectAppointmentContactFormType>): Promise<AppointmentDto> {
+        const appointment = await loadAppointment(params);
+        await correctAppointmentContact(appointment, {by: "staff", userId: params.actionUserCtx.userId, email: params.email, phone: params.phone}, ctxOf(params));
+        return toDto(appointment, params);
+    }
+
+    /** The patient is in the waiting room (D203). */
+    @action({auth: "private", transaction: true, rateLimit: {windowMs: 60000, max: 120}, schema: validateSingleForm})
+    async arrived(params: ActionParams<{_id: string}>): Promise<AppointmentDto> {
+        const appointment = await loadAppointment(params);
+        await markArrived(appointment, {by: "staff", userId: params.actionUserCtx.userId}, ctxOf(params));
         return toDto(appointment, params);
     }
 

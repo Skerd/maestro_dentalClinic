@@ -430,6 +430,88 @@ describe("cancelling and closing", {timeout: 60000}, () => {
     }));
 });
 
+describe("the front desk (dental Round 4)", {timeout: 60000}, () => {
+    const single = (id: string) => request(app).post("/api/dentalClinic/appointment/single").set(callerHeader(admin)).send({_id: id});
+    const folderOf = async (appointmentId: string) => Patient.findById((await Appointment.findById(appointmentId))!.patientRecord);
+
+    it("marks the patient arrived from two hours before, then closes the visit at once, naming who did each step (DS-02, DS-14)", () => asCompany(async () => {
+        await User.collection.deleteMany({_id: new ObjectId(admin.userId)});
+        await User.collection.insertOne({_id: new ObjectId(admin.userId), username: "desk@example.com", name: "Dana", surname: "Desk", companies: [companyId], roles: []});
+        const booked = await staffBook();
+        expect((await action("arrived", {_id: booked.body._id})).body.error_code).toBe("appointment_arrival_too_early");
+
+        await Appointment.updateOne({_id: new ObjectId(booked.body._id)}, {$set: {startAt: new Date(Date.now() + HOUR)}});
+        expect((await action("arrived", {_id: booked.body._id})).body.status).toBe("arrived");
+        // Arrived is not missed, and a visit in progress is not deleted.
+        expect((await action("noShow", {_id: booked.body._id})).body.error_code).toBe("appointment_invalid_status");
+        expect((await request(app).delete("/api/dentalClinic/appointment").set(callerHeader(admin)).send({_id: booked.body._id})).status).not.toBe(200);
+        // The arrived patient is seen early: the visit closes before its booked time.
+        expect((await action("complete", {_id: booked.body._id})).body.status).toBe("completed");
+
+        const shown = await single(booked.body._id);
+        // Every step staff took names them, the booking itself included.
+        for (const step of shown.body.timeline) expect(step.by, step.event).toMatchObject({_id: admin.userId, name: "Dana", surname: "Desk"});
+        expect(shown.body.timeline.map((step: {event: string}) => step.event)).toEqual(["created", "confirmed", "arrived", "completed"]);
+    }));
+
+    it("puts a wrong email or phone right on the booking and in the patient's folder (DS-04)", () => asCompany(async () => {
+        const booked = await staffBook();
+        const corrected = await action("correctContact", {_id: booked.body._id, email: "ada.l@example.com", phone: "+41 79 111 11 11"});
+        expect(corrected.status).toBe(200);
+        expect((await Appointment.findById(booked.body._id))!.patient).toMatchObject({email: "ada.l@example.com", phone: "+41 79 111 11 11"});
+        expect(await folderOf(booked.body._id)).toMatchObject({email: "ada.l@example.com", phone: "+41 79 111 11 11"});
+    }));
+
+    it("books a double click once (DS-13), in the language picked for a new patient (DS-16)", () => asCompany(async () => {
+        const idempotencyKey = key();
+        const first = await staffBook({idempotencyKey, patientLanguage: "de-CH"});
+        expect(first.status).toBe(200);
+        expect((await staffBook({idempotencyKey, time: "10:00"})).body.error_code).toBe("appointment_already_booked");
+        expect(await Appointment.countDocuments({})).toBe(1);
+        expect((await folderOf(first.body._id))!.preferredLanguage).toBe("de-CH");
+    }));
+
+    it("books a returning patient's folder with their portal account, so the visit shows in it (DS-03)", () => asCompany(async () => {
+        const account = new ObjectId();
+        const folder = await Patient.create({company: companyId, number: "PT-9", firstName: "Nina", lastName: "Weber", email: "nina@example.com", phone: "+41 79 222 22 22", account, source: "portal"});
+        const booked = await staffBook({patientRecord: folder._id.toString(), patient: undefined});
+        expect(booked.status).toBe(200);
+        expect(String((await Appointment.findById(booked.body._id))!.customer)).toBe(account.toString());
+    }));
+
+    it("offers staff free times at short notice and far ahead, which online booking does not (DS-07)", () => asCompany(async () => {
+        await ClinicConfig.updateOne({company: companyId}, {$set: {minNoticeHours: 72, maxAdvanceDays: 10}});
+        const farAhead = localDateAhead(200, 3);
+        const staffSlots = (date: string) => request(app).post("/api/dentalClinic/clinicDay/slots").set(callerHeader(admin))
+            .send({service: serviceId, location: locationId, practitioner: anaId, fromDate: date, days: 1});
+        expect(slotTimes(await staffSlots(farAhead))).toContain("09:00");
+        expect(slotTimes(await slots({fromDate: farAhead}))).toEqual([]);
+        expect((await staffBook()).status).toBe(200);
+        expect(slotTimes(await staffSlots(DATE))).not.toContain("09:00");
+    }));
+
+    it("shows a dentist linked to their profile only their own column of the day (DS-06)", () => asCompany(async () => {
+        const dentistCaller: TestCaller = {...admin, userId: new ObjectId().toString(), isAdmin: false};
+        await Practitioner.updateOne({_id: new ObjectId(anaId)}, {$set: {staffUser: new ObjectId(dentistCaller.userId)}});
+        await staffBook({practitioner: benId});
+        const day = await request(app).post("/api/dentalClinic/clinicDay/view").set(callerHeader(dentistCaller)).send({date: DATE, location: locationId});
+        expect(day.status).toBe(200);
+        expect(day.body.data.locations[0].practitioners.map((p: {displayName: string}) => p.displayName)).toEqual(["Dr. Ana"]);
+        expect(day.body.data.appointments).toEqual([]);
+    }));
+
+    it("keeps no raw reason when the patient cancels online (DS-15)", () => asCompany(async () => {
+        const {body} = await book();
+        expect((await manage("/cancel", {token: body.data.manageToken})).status).toBe(200);
+        const stored = await Appointment.findById(body.data.appointment._id);
+        expect(stored).toMatchObject({status: "cancelled", cancelledBy: "patient"});
+        expect(stored!.cancellationReason).toBeUndefined();
+        expect(stored!.timeline.at(-1)!.note).toBeUndefined();
+        // An online booking names no staff member.
+        expect(stored!.timeline.every((step) => !step.by)).toBe(true);
+    }));
+});
+
 describe("changes that would strand bookings still to come (dental Round 2)", {timeout: 60000}, () => {
     const remove = (id: string) => request(app).delete("/api/dentalClinic/appointment").set(callerHeader(admin)).send({_id: id});
     const post = (path: string, body: Record<string, unknown>) => request(app).post(path).set(callerHeader(admin)).send(body);

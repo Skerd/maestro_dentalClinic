@@ -104,7 +104,7 @@ const AppointmentSchema = new Schema<IAppointment>(
             // Changed only by the lifecycle actions (each has its own action permission, D14);
             // the CRUD edit route itself changes nothing.
             dynamicTableConfiguration: {
-                enumTones: {pending: "warning", confirmed: "info", completed: "success", cancelled: "neutral", no_show: "danger"},
+                enumTones: {pending: "warning", confirmed: "info", arrived: "success", completed: "neutral", cancelled: "neutral", no_show: "danger"},
             },
         },
         source: {type: SchemaTypes.String, enum: APPOINTMENT_SOURCES, required: true, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {visible: false}},
@@ -187,7 +187,7 @@ const AppointmentSchema = new Schema<IAppointment>(
                 _id: false,
                 event: {type: SchemaTypes.String, enum: APPOINTMENT_TIMELINE_EVENTS, required: true, dynamicTableConfiguration: hiddenNestedColumn},
                 at: {type: SchemaTypes.Date, required: true, dynamicTableConfiguration: hiddenNestedColumn},
-                by: {type: SchemaTypes.ObjectId, ref: "User", dynamicTableConfiguration: hiddenNestedColumn},
+                by: {type: SchemaTypes.ObjectId, ref: "User", refAllowlist: SimpleBlankUserSnippet, dynamicTableConfiguration: hiddenNestedColumn},
                 note: {type: SchemaTypes.String, dynamicTableConfiguration: hiddenNestedColumn},
             }],
             default: [],

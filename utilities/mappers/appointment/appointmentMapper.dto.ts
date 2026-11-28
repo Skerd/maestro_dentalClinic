@@ -51,7 +51,7 @@ export function appointmentToDTO(appointment: IAppointment): Appointment {
             rescheduleDeadlineHours: appointment.policy.rescheduleDeadlineHours,
         },
         consent: appointment.consent ? {version: appointment.consent.version, at: dateToISOString(appointment.consent.at)} : undefined,
-        timeline: (appointment.timeline ?? []).map(({event, at, note}) => ({event, at: dateToISOString(at), note})),
+        timeline: (appointment.timeline ?? []).map(({event, at, by, note}) => ({event, at: dateToISOString(at), by: by ? mapSnippet<SimpleBlankUser>()(by, SimpleBlankUserSnippet) : undefined, note})),
         rescheduleCount: appointment.rescheduleCount ?? 0,
         cancelledAt: optionalIso(appointment.cancelledAt),
         cancelledBy: appointment.cancelledBy,

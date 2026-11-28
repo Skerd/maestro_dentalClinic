@@ -154,6 +154,8 @@ export type CreateAppointmentInput = {
     note?: string;
     idempotencyKey: string;
     source: "online" | "staff";
+    /** The staff member booking it, named in the history (DS-14); online bookings have none. */
+    createdBy?: ObjectId;
     /** Set for online bookings: the privacy notice the patient accepted. */
     consentAt?: Date;
     now?: Date;
@@ -207,8 +209,8 @@ export async function buildAppointment(input: CreateAppointmentInput, ctx: Clini
         idempotencyKey,
         // The booking records the time it is for, so the history says when the visit is, not only when it was booked.
         timeline: [
-            {event: "created", at: now, note: `${localDateOf(start, location.timezone)} ${localTimeOf(start, location.timezone)}`},
-            ...(confirmed ? [{event: "confirmed" as const, at: now}] : []),
+            {event: "created", at: now, by: input.createdBy, note: `${localDateOf(start, location.timezone)} ${localTimeOf(start, location.timezone)}`},
+            ...(confirmed ? [{event: "confirmed" as const, at: now, by: input.createdBy}] : []),
         ],
         rescheduleCount: 0,
         manageTokenVersion: 1,

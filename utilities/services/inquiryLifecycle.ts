@@ -245,6 +245,33 @@ export async function convertInquiry(inquiry: IClinicInquiry, actor: Actor, ctx:
 }
 
 /**
+ * A signed questionnaire from its answers: every question answered once, in the questionnaire's order, a detail only
+ * where the answer is not "no". The portal (per request) and the clinic's desk (for a folder, LV-06) both build it here.
+ */
+export function buildMedicalHistory(
+    input: {answers: {question: string; answer: string; detail?: string}[]; medications?: string; signedName: string},
+    now: Date,
+    languageCode: string,
+): IMedicalHistory {
+    const questions = new Set(input.answers.map((row) => row.question));
+    if (questions.size !== MEDICAL_HISTORY_QUESTIONS.length || MEDICAL_HISTORY_QUESTIONS.some((question) => !questions.has(question))) {
+        throw apiValidationException("medical_history_incomplete", "", null, languageCode);
+    }
+    return {
+        version: MEDICAL_HISTORY_VERSION,
+        // In the questionnaire's order; a detail only where the answer is not "no".
+        answers: MEDICAL_HISTORY_QUESTIONS.map((question) => {
+            const row = input.answers.find((candidate) => candidate.question === question)!;
+            const detail = row.answer !== "no" ? row.detail?.trim() : undefined;
+            return {question: question as MedicalHistoryQuestion, answer: row.answer as MedicalHistoryAnswer, ...(detail ? {detail} : {})};
+        }),
+        ...(input.medications?.trim() ? {medications: input.medications.trim()} : {}),
+        signedName: input.signedName.trim(),
+        submittedAt: now,
+    };
+}
+
+/**
  * The patient's signed questionnaire for one request: every question answered once. It goes to
  * each clinic still working the request (answering what they asked for), and to the folder of
  * the clinic they already chose.
@@ -258,23 +285,8 @@ export async function submitMedicalHistory(
     },
     ctx: ClinicCtx,
 ): Promise<IMedicalHistory> {
-    const questions = new Set(input.answers.map((row) => row.question));
-    if (questions.size !== MEDICAL_HISTORY_QUESTIONS.length || MEDICAL_HISTORY_QUESTIONS.some((question) => !questions.has(question))) {
-        throw apiValidationException("medical_history_incomplete", "", null, ctx.languageCode);
-    }
     const now = input.now ?? new Date();
-    const history: IMedicalHistory = {
-        version: MEDICAL_HISTORY_VERSION,
-        // In the questionnaire's order; a detail only where the answer is not "no".
-        answers: MEDICAL_HISTORY_QUESTIONS.map((question) => {
-            const row = input.answers.find((candidate) => candidate.question === question)!;
-            const detail = row.answer !== "no" ? row.detail?.trim() : undefined;
-            return {question: question as MedicalHistoryQuestion, answer: row.answer as MedicalHistoryAnswer, ...(detail ? {detail} : {})};
-        }),
-        ...(input.medications?.trim() ? {medications: input.medications.trim()} : {}),
-        signedName: input.signedName.trim(),
-        submittedAt: now,
-    };
+    const history = buildMedicalHistory(input, now, ctx.languageCode);
 
     const open = inquiries.filter(isOpenInquiry);
     const chosen = inquiries.filter((inquiry) => inquiry.status === "converted" && inquiry.patient);

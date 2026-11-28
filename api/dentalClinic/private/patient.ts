@@ -9,6 +9,7 @@ import {patientToDTO, patientsToDTO} from "@dentalClinicModule/utilities/mappers
 import {patientsToSelect} from "@dentalClinicModule/utilities/mappers/patient/patientMapper.select";
 import {patientNumber} from "@dentalClinicModule/utilities/services/patientRecords";
 import {patientHub} from "@dentalClinicModule/utilities/services/patientHub";
+import {PatientActions} from "@dentalClinicModule/database/schemas/patient/patient.actions";
 
 export const basePath = "/api/dentalClinic/patient";
 
@@ -23,8 +24,11 @@ export const {router} = createCrudRouter({
     toDTOArray: patientsToDTO,
     toSelect: patientsToSelect,
     selectSearchField: "lastName",
-    selectProjection: "_id number firstName lastName",
+    // A caller gives a first name, a phone number or a folder number as often as a last name (DS-06).
+    selectSearchFields: ["firstName", "lastName", "phone", "email", "number"],
+    selectProjection: "_id number firstName lastName phone",
     defaultSort: {lastName: 1, firstName: 1},
+    actions: PatientActions,
     /** The sheet is the patient's hub: their appointments, quotes, trips and requests, and what they still owe. */
     enrichSingle: async (doc, {company, actionUserCtx, languageCode}: any) => ({
         ...patientToDTO(doc),

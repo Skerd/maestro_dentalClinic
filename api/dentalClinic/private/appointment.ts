@@ -17,6 +17,7 @@ import {buildAppointment, loadBookingTargets} from "@dentalClinicModule/utilitie
 import {appointmentScopeFilter} from "@dentalClinicModule/utilities/services/clinicAccess";
 import {notifyPatient} from "@dentalClinicModule/utilities/services/appointmentNotify";
 import {findOrCreatePatient, loadClinicCustomerOrThrow, loadPatientOrThrow} from "@dentalClinicModule/utilities/services/patientRecords";
+import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
 
 export const basePath = "/api/dentalClinic/appointment";
 
@@ -75,12 +76,18 @@ export const {router} = createCrudRouter({
         const ctx = {session, logger, languageCode, auditUserId: actionUserCtx.userId};
         const config = await clinicConfigService.getOrCreateForCompany(company._id, ctx);
         const {service, location} = await loadBookingTargets(company._id, params, {languageCode, online: false, session});
-        const customerId = params.customer ? await loadClinicCustomerOrThrow(company._id, String(params.customer), ctx) : undefined;
+        // A double click on the form: the first one booked it (DS-13).
+        if (await appointmentService.exists({company: company._id, idempotencyKey: params.idempotencyKey}, {session})) {
+            throw apiValidationException("appointment_already_booked", "", null, languageCode);
+        }
         // Staff pick the folder when they know the patient, and its contact is used; otherwise the typed contact
         // is required and a folder is found or opened from it (UX-05: pick before type).
         const folder = params.patientRecord ? await loadPatientOrThrow(company._id, String(params.patientRecord), ctx) : undefined;
+        // A returning patient's portal account comes with their folder, so the visit shows in their account (DS-03).
+        const folderAccount = folder ? nestedEntityToRef(folder.account) : undefined;
+        const customerId = folderAccount ?? (params.customer ? await loadClinicCustomerOrThrow(company._id, String(params.customer), ctx) : undefined);
         const contact = folder ? folderContact(folder, languageCode) : typedContact(params.patient, languageCode);
-        const patient = folder ?? await findOrCreatePatient({companyId: company._id, accountId: customerId, contact, source: "other"}, ctx);
+        const patient = folder ?? await findOrCreatePatient({companyId: company._id, accountId: customerId, contact, source: "other", preferredLanguage: params.patientLanguage}, ctx);
         return buildAppointment(
             {
                 companyId: company._id,
@@ -96,6 +103,7 @@ export const {router} = createCrudRouter({
                 note: params.note,
                 idempotencyKey: params.idempotencyKey,
                 source: "staff",
+                createdBy: ObjectId.isValid(actionUserCtx.userId) ? new ObjectId(actionUserCtx.userId) : undefined,
             },
             ctx,
         );
@@ -109,7 +117,7 @@ export const {router} = createCrudRouter({
      * nobody, so the patient still came (DS-10). Cancelled, completed and missed ones may be deleted.
      */
     beforeDelete: async ({languageCode}, appointment) => {
-        if (appointment.status === "pending" || appointment.status === "confirmed") {
+        if (appointment.status === "pending" || appointment.status === "confirmed" || appointment.status === "arrived") {
             throw apiValidationException("appointment_cancel_before_delete", "", null, languageCode);
         }
     },

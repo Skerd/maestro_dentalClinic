@@ -58,7 +58,7 @@ router.post(
         if (!appointment) throw apiValidationException("appointment_not_found", "", null, languageCode);
         await cancelAppointment(
             appointment,
-            {by: "patient", userId: actionUserCtx.userId, reason: "cancelled_by_patient"},
+            {by: "patient", userId: actionUserCtx.userId},
             {session, logger, languageCode, auditUserId: actionUserCtx.userId},
         );
         await appointment.populate(CURRENCY);

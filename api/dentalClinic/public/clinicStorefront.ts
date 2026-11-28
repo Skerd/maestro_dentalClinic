@@ -397,7 +397,8 @@ router.post(
         const {origin, languageCode, token, session, logger} = params;
         const company = await resolveCompanyByOrigin(origin, languageCode);
         const appointment = await appointmentFromLink(token, company, languageCode, session);
-        await cancelAppointment(appointment, {by: "patient", reason: "cancelled_by_patient"}, {session, logger, languageCode});
+        // "Cancelled by: patient" says it; no reason code is stored for staff to read (DS-15).
+        await cancelAppointment(appointment, {by: "patient"}, {session, logger, languageCode});
         return {data: await publicAppointment(appointment)};
     }),
 );

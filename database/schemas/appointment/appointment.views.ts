@@ -1,5 +1,6 @@
 import type {ViewConfig} from "armonia/src/modules/core/api/auxiliary/private/viewConfig";
 import {lifecycleSheetGroup} from "@coreModule/database/schemas/shared/lifecycleSheetGroup";
+import {PATIENT_LANGUAGES} from "armonia/src/modules/dentalClinic/constants";
 import {
     APPOINTMENT_NOTE_MAX,
     APPOINTMENT_PATIENT_NAME_MAX,
@@ -116,11 +117,20 @@ export const appointmentSheetView: ViewConfig = {
                             render: "#DisplayCard",
                             permissions: {read: "patientRecord"},
                             dependent: "patientRecord.number",
+                            // The folder by the patient's name, opening it (LV-03), not by its number.
                             field: {
                                 name: "patientRecord.number",
                                 widget: "#DisplayCard",
                                 label: "patientRecord",
-                                widgetProps: {icon: "#IconFolder"},
+                                widgetProps: {
+                                    icon: "#IconFolder",
+                                    valuePath: ["patientRecord.firstName", "patientRecord.lastName"],
+                                    joinSeparator: " ",
+                                    linkedRefPath: "patientRecord",
+                                    linkedSheetModel: "patients",
+                                    linkedSheetWidget: "#PatientSheetView",
+                                    linkedSheetEntityProp: "patient",
+                                },
                             },
                         },
                         {
@@ -241,21 +251,7 @@ export const appointmentSheetView: ViewConfig = {
                         {
                             render: "#DisplayCard",
                             permissions: {read: "snapshot"},
-                            field: {
-                                name: "snapshot.priceType",
-                                widget: "#DisplayCard",
-                                label: "priceType",
-                                widgetProps: {
-                                    icon: "#IconTag",
-                                    type: "enum",
-                                    languageKeyCategory: "priceTypeValues",
-                                },
-                            },
-                        },
-                        {
-                            render: "#DisplayCard",
-                            permissions: {read: "snapshot"},
-                            // Free and on-request treatments have no price; "Price display" already says so.
+                            // Free and on-request treatments have no price, and show none.
                             dependent: "snapshot.price",
                             field: {
                                 name: "snapshot.price",
@@ -274,16 +270,6 @@ export const appointmentSheetView: ViewConfig = {
                                     joinSeparator: " ",
                                     type: "currency",
                                 },
-                            },
-                        },
-                        {
-                            render: "#DisplayCard",
-                            permissions: {read: "snapshot"},
-                            field: {
-                                name: "snapshot.timezone",
-                                widget: "#DisplayCard",
-                                label: "timezone",
-                                widgetProps: {icon: "#IconClock"},
                             },
                         },
                         {
@@ -327,13 +313,14 @@ export const appointmentSheetView: ViewConfig = {
                                             entityCards: true,
                                             columns: 2,
                                             sortField: "at",
-                                            // What happened, the visit's time it names (booked for / moved from → to), then when.
-                                            compactSummaryFields: ["event", "note", "at"],
+                                            // What happened, the visit's time it names (booked for / moved from → to), when, then who did it (DS-14).
+                                            compactSummaryFields: ["event", "note", "at", "by"],
                                             compactSummaryJoinSeparator: " · ",
                                             fields: [
                                                 {name: "event", type: "text", languageKeyCategory: "timelineEvent", labelKey: "event", className: "text-sm font-medium", icon: "#IconHistory"},
                                                 {name: "at", type: "text", format: "dateTime", labelKey: "at", className: "text-sm", icon: "#IconClock"},
                                                 {name: "note", type: "text", labelKey: "note", className: "text-sm", icon: "#IconNotes"},
+                                                {name: "by", type: "text", valuePath: ["name", "surname"], joinSeparator: " ", labelKey: "by", className: "text-sm", icon: "#IconUser"},
                                             ],
                                         },
                                     },
@@ -477,21 +464,6 @@ export const appointmentCreateFormView: ViewConfig = {
                                 },
                             },
                         },
-                        {
-                            render: "#Field",
-                            field: {
-                                name: "customer",
-                                widget: "#ApiSelect",
-                                label: "form.customerLabel",
-                                placeholder: "form.customerPlaceholder",
-                                widgetProps: {
-                                    apiUrl: "/api/company/users/select",
-                                    postBody: {administration: false},
-                                    pageSize: 50,
-                                    normalizeEmptyToUndefined: true,
-                                },
-                            },
-                        },
                     ],
                 },
                 {
@@ -555,6 +527,16 @@ export const appointmentCreateFormView: ViewConfig = {
                                         widgetProps: {
                                             maxLength: APPOINTMENT_PATIENT_PHONE_MAX,
                                         },
+                                    },
+                                },
+                                {
+                                    render: "#Field",
+                                    field: {
+                                        name: "patientLanguage",
+                                        widget: "#Select",
+                                        label: "form.patientLanguageLabel",
+                                        placeholder: "form.patientLanguagePlaceholder",
+                                        widgetProps: {options: PATIENT_LANGUAGES.map((value) => ({value, label: `form.language.${value}`}))},
                                     },
                                 },
                             ],

@@ -2,12 +2,13 @@ import {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
 import {localDateOf, localTimeOf} from "@coreModule/utilities/time/timeWindows";
-import type {AppointmentStatus} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
+import {APPOINTMENT_ARRIVAL_WINDOW_MINUTES, type AppointmentStatus} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
 import type {IAppointment} from "@dentalClinicModule/database/schemas/appointment/appointment";
 import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service";
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import {allocatePractitioner, assertBookingWindow, loadBookingTargets, resolveStart, scheduledFields, type ClinicCtx} from "./appointmentBooking";
 import {notifyClinicStaff, notifyPatient} from "./appointmentNotify";
+import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -126,11 +127,41 @@ export async function rescheduleAppointment(
     await notifyPatient("rescheduled", appointment, ctx);
 }
 
-/** The visit happened. Allowed once it has started. */
-export async function completeAppointment(appointment: IAppointment, actor: Actor, ctx: ClinicCtx): Promise<void> {
-    assertStatus(appointment, ["confirmed"], ctx.languageCode);
+/**
+ * Puts right a wrong email or phone on a booking (DS-04): the reminder and any change go to the right place, and the
+ * patient's folder is corrected with it. A booking whose details were removed for retention keeps nothing to correct.
+ */
+export async function correctAppointmentContact(appointment: IAppointment, input: Actor & {email: string; phone: string}, ctx: ClinicCtx): Promise<void> {
+    if (appointment.anonymizedAt) throw apiValidationException("appointment_invalid_status", "", null, ctx.languageCode);
+    const email = input.email.trim().toLowerCase();
+    const phone = input.phone.trim();
+    appointment.set("patient.email", email);
+    appointment.set("patient.phone", phone);
+    await appointment.save({session: ctx.session});
+    const folderId = nestedEntityToRef(appointment.patientRecord);
+    if (folderId) await patientService.updateByIdOrThrow(folderId, {email, phone}, ctx);
+}
+
+/**
+ * The patient is in the waiting room (D203): from two hours before the start, so the dentist sees who is here. A
+ * pending request whose patient walks in is confirmed by the same step.
+ */
+export async function markArrived(appointment: IAppointment, actor: Actor, ctx: ClinicCtx): Promise<void> {
+    assertStatus(appointment, ["pending", "confirmed"], ctx.languageCode);
     const now = actor.now ?? new Date();
-    if (now < appointment.startAt) throw apiValidationException("appointment_too_early_to_close", "", null, ctx.languageCode);
+    if (now.getTime() < appointment.startAt.getTime() - APPOINTMENT_ARRIVAL_WINDOW_MINUTES * MINUTE) {
+        throw apiValidationException("appointment_arrival_too_early", "", null, ctx.languageCode, [String(APPOINTMENT_ARRIVAL_WINDOW_MINUTES / 60)]);
+    }
+    appointment.status = "arrived";
+    appointment.timeline.push({event: "arrived", at: now, by: byOf(actor.userId)});
+    await appointment.save({session: ctx.session});
+}
+
+/** The visit happened. Allowed once it has started, or as soon as the patient has arrived. */
+export async function completeAppointment(appointment: IAppointment, actor: Actor, ctx: ClinicCtx): Promise<void> {
+    assertStatus(appointment, ["confirmed", "arrived"], ctx.languageCode);
+    const now = actor.now ?? new Date();
+    if (appointment.status === "confirmed" && now < appointment.startAt) throw apiValidationException("appointment_too_early_to_close", "", null, ctx.languageCode);
     appointment.status = "completed";
     appointment.timeline.push({event: "completed", at: now, by: byOf(actor.userId)});
     await appointment.save({session: ctx.session});
