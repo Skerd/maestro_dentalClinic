@@ -118,6 +118,20 @@ describe("appointment reminders", {timeout: 60000}, () => {
         expect(await reminderStamp(alreadyReminded)).toEqual(new Date("2027-03-10T07:00:00.000Z"));
     }));
 
+    it("sends no reminder for a visit confirmed or moved inside the window: that email just gave its time (DS-31)", () => asCompany(async () => {
+        await seedConfig(companyId);
+        const start = new Date(now.getTime() + HOUR);
+        const bookedLastWeek = await seedAppointment(start, {timeline: [{event: "created", at: new Date("2027-03-03T08:00:00.000Z")}, {event: "confirmed", at: new Date("2027-03-03T08:00:00.000Z")}]});
+        const bookedJustNow = await seedAppointment(start, {timeline: [{event: "created", at: new Date(now.getTime() - 10 * MINUTE)}, {event: "confirmed", at: new Date(now.getTime() - 10 * MINUTE)}]});
+        const movedJustNow = await seedAppointment(start, {timeline: [{event: "confirmed", at: new Date("2027-03-03T08:00:00.000Z")}, {event: "rescheduled", at: new Date(now.getTime() - 5 * MINUTE)}]});
+
+        await runAppointmentReminders(companyId, undefined, {now});
+
+        expect(mail.sent.map((message) => message.kind)).toEqual(["reminder"]);
+        // All three are stamped, so the skipped ones are not looked at again every quarter hour.
+        for (const id of [bookedLastWeek, bookedJustNow, movedJustNow]) expect(await reminderStamp(id)).toEqual(now);
+    }));
+
     it("writes to the patient in their folder's language, not the job's", () => asCompany(async () => {
         await seedConfig(companyId);
         const folder = await seedFolder("it-IT");

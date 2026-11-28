@@ -274,6 +274,8 @@ export const clinicInquirySheetView: ViewConfig = {
                         {
                             render: "#DisplayCard",
                             permissions: {read: "contact"},
+                            // Hidden until the patient shares it ("Contact shared" says so), like the phone (LV-18).
+                            dependent: "contact.email",
                             field: {
                                 name: "contact.email",
                                 widget: "#DisplayCard",

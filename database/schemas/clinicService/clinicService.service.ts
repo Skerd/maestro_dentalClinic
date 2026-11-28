@@ -15,6 +15,13 @@ export class ClinicServiceService extends BaseCrudService<IClinicService, typeof
         return this.model.find(filter).select("company category").lean<{company: ObjectId; category: TreatmentCategory}[]>();
     }
 
+    /** Every listed price (fixed or "from"), for each clinic's lowest price per treatment type. */
+    findListedPricesLean(filter: FilterQuery<IClinicService>) {
+        return this.model.find({...filter, priceType: {$in: ["fixed", "from"]}, price: {$gt: 0}})
+            .select("company category price perTooth")
+            .lean<{company: ObjectId; category: TreatmentCategory; price: number; perTooth?: boolean}[]>();
+    }
+
     /** One page of treatment cards for the portal. */
     findPortalCards(filter: FilterQuery<IClinicService>, sort: Record<string, SortOrder>, skip: number, limit: number) {
         return this.model.find(filter)

@@ -1,3 +1,5 @@
+import {clinicReviewService} from "@dentalClinicModule/database/schemas/clinicReview/clinicReview.service";
+import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import {Router, type Request, type Response} from "express";
 import {ObjectId} from "mongodb";
 import authMW, {type NotAuthenticatedMWType} from "@coreModule/utilities/middlewares/authMW";
@@ -55,6 +57,7 @@ import type {
     PatientTripsResponse,
     PatientTripView,
     PatientUploadResponse,
+    RequestableClinic,
     RequestableClinicsResponse,
 } from "armonia/src/modules/dentalClinic/api/dentalClinic/public/patientPortal/patientPortal.response.types";
 import ClinicLocation from "@dentalClinicModule/database/schemas/clinicLocation/clinicLocation";
@@ -264,12 +267,20 @@ router.post(
     rateLimiter({windowMs: 60000, max: 60}),
     asyncHandler(async ({origin, languageCode}: NotAuthenticatedMWType): Promise<RequestableClinicsResponse> => asCrossTenant("the public clinic directory lists every clinic", async () => {
         const companyIds = await requestableClinicIds(await requestScope(origin, languageCode));
-        const [cities, configs, services, responseHours] = await Promise.all([
+        const listed = {company: {$in: companyIds}, isActive: true, isPublic: true, ...notHiddenByPlatform(), deletedAt: null};
+        const [cities, configs, services, responseHours, ratings, prices, currencies] = await Promise.all([
             addressCitiesByCompany(ClinicLocation, companyIds),
             clinicConfigService.find({company: {$in: companyIds}, deletedAt: null}, {}, undefined, "company languagesSpoken implantBrands profileTexts"),
-            clinicServiceService.findCategoriesLean({company: {$in: companyIds}, isActive: true, isPublic: true, ...notHiddenByPlatform(), deletedAt: null}),
+            clinicServiceService.findCategoriesLean(listed),
             medianResponseHours(companyIds),
+            clinicReviewService.publishedRatingsByCompany(companyIds),
+            clinicServiceService.findListedPricesLean(listed),
+            ClinicConfig.find({company: {$in: companyIds}, deletedAt: null}).select("company currency").populate("currency", "abbreviation")
+                .lean<{company: ObjectId; currency?: {_id: ObjectId; abbreviation?: string}}[]>(),
         ]);
+        const currencyOf = new Map(currencies.flatMap((row) => row.currency?.abbreviation
+            ? [[String(row.company), {_id: String(row.currency._id), abbreviation: row.currency.abbreviation}]]
+            : []));
         const cards = await portalCompanyCards(companyIds, cities);
         const configByCompany = new Map(configs.map((config) => [String(config.company), config]));
         return {
@@ -289,11 +300,22 @@ router.post(
                     headline: text?.headline,
                     medianFirstResponseHours: responseHours.get(card._id),
                     treatmentCategories: TREATMENT_CATEGORIES.filter((category) => categories.has(category)),
+                    rating: ratings.get(card._id),
+                    fromPrices: lowestPrices(prices.filter((row) => String(row.company) === card._id)),
+                    currency: currencyOf.get(card._id),
                 };
             }),
         };
     })),
 );
+
+/** A clinic's lowest listed price per treatment type, in the order of the treatment types. */
+function lowestPrices(rows: {category: TreatmentCategory; price: number; perTooth?: boolean}[]): RequestableClinic["fromPrices"] {
+    return TREATMENT_CATEGORIES.flatMap((category) => {
+        const lowest = rows.filter((row) => row.category === category).sort((a, b) => a.price - b.price)[0];
+        return lowest ? [{category, price: lowest.price, perTooth: !!lowest.perTooth}] : [];
+    });
+}
 
 /** Files for a request or a message, uploaded first; the request or message then names them. */
 router.post(

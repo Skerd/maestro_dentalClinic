@@ -105,10 +105,20 @@ function storefrontProfile(config: IClinicConfig, languageCode: string): ClinicS
     };
 }
 
-/** An appointment for its patient, with the currency populated for display. */
+/**
+ * An appointment for its patient, with the currency populated for display, the location's phone, and Move offered only
+ * while its treatment, location and dentist still take online bookings (the move is checked by the online rules).
+ */
 async function publicAppointment(appointment: IAppointment) {
     await appointment.populate({path: "currency", select: "name symbol abbreviation"});
-    return appointmentToPublic(appointment);
+    const company = nestedEntityToRef(appointment.company);
+    const [service, location, practitioner] = await Promise.all([
+        clinicServiceService.findOne({_id: nestedEntityToRef(appointment.service), company, deletedAt: null}, {}, undefined, "onlineBookable isActive"),
+        clinicLocationService.findOne({_id: nestedEntityToRef(appointment.location), company, deletedAt: null}, {}, undefined, "phone isActive"),
+        practitionerService.findOne({_id: nestedEntityToRef(appointment.practitioner), company, deletedAt: null}, {}, undefined, "isBookable isActive"),
+    ]);
+    const movable = !!service?.onlineBookable && !!service.isActive && !!location?.isActive && !!practitioner?.isBookable && !!practitioner.isActive;
+    return appointmentToPublic(appointment, new Date(), {movable, locationPhone: location?.phone || undefined});
 }
 
 /** The appointment a guest link opens, if the link is still the current one. */
@@ -181,6 +191,7 @@ router.post(
                     durationMinutes: service.durationMinutes,
                     priceType: service.priceType,
                     price: service.priceType === "fixed" || service.priceType === "from" ? service.price : undefined,
+                    perTooth: service.perTooth ?? false,
                 })),
                 practitioners: practitioners.map((practitioner) => ({
                     _id: practitioner._id.toString(),
@@ -218,6 +229,7 @@ router.post(
             practitionerId: params.practitioner,
             online: true,
         });
+        const moving = params.manageToken ? await appointmentFromLink(params.manageToken, company, languageCode) : undefined;
         const days = await availableSlots({
             companyId: company._id,
             rules: config,
@@ -227,6 +239,7 @@ router.post(
             fromDate: params.fromDate,
             days: params.days,
             now: new Date(),
+            excludeAppointmentId: moving?._id,
         });
         return {data: {timezone: location.timezone, days}};
     }),
@@ -251,7 +264,9 @@ router.post(
         if (!customer && !config.guestBookingAllowed) {
             throw apiValidationException("appointment_guest_booking_disabled", "", null, languageCode);
         }
-        if (!params.acceptPrivacy) {
+        // A notice is accepted only when the clinic wrote one: ticking an empty one proves nothing (DS-29).
+        const hasPrivacyNotice = !!config.privacyNoticeText?.trim();
+        if (hasPrivacyNotice && !params.acceptPrivacy) {
             throw apiValidationException("appointment_privacy_not_accepted", "", null, languageCode);
         }
 
@@ -271,7 +286,7 @@ router.post(
                 note: params.note,
                 idempotencyKey: params.idempotencyKey,
                 source: "online",
-                consentAt: new Date(),
+                consentAt: hasPrivacyNotice ? new Date() : undefined,
             },
             ctx,
         );

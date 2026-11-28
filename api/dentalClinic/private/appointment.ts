@@ -5,7 +5,7 @@ import type {IPatient} from "@dentalClinicModule/database/schemas/patient/patien
 import {noEditAppointmentFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/noEditAppointment.form.validator";
 import {createCrudRouter} from "@coreModule/api/crudRouterFactory";
 import {appointmentListFormSchema, createAppointmentFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.form.validators";
-import type {AppointmentWhen} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
+import {APPOINTMENT_BLOCKING_STATUSES, type AppointmentWhen} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
 import {companyTodayOf, companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {localDayInterval} from "@coreModule/utilities/time/timeWindows";
 import Appointment from "@dentalClinicModule/database/schemas/appointment/appointment";
@@ -37,12 +37,13 @@ function typedContact(typed: Partial<AppointmentPatient> | undefined, languageCo
     return {firstName, lastName, email, phone};
 }
 
-/** The "When" quick filter: under way or still to come, on the company's today (GLB-09), or over. */
+/** The "When" quick filter: under way or still to come, on the company's today (GLB-09), over, or over and still open. */
 async function whenFilter(when: AppointmentWhen | undefined, companyId: ObjectId): Promise<Record<string, unknown>> {
     if (!when) return {};
     const now = new Date();
     if (when === "upcoming") return {endAt: {$gt: now}};
     if (when === "past") return {endAt: {$lte: now}};
+    if (when === "toClose") return {endAt: {$lte: now}, status: {$in: [...APPOINTMENT_BLOCKING_STATUSES]}};
     const day = localDayInterval(await companyTodayOf(companyId, {now}), await companyTimeZoneOf(companyId));
     return {startAt: {$gte: day.start, $lt: day.end}};
 }

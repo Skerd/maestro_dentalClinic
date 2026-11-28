@@ -7,6 +7,7 @@ import type {IAppointment} from "@dentalClinicModule/database/schemas/appointmen
 import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service";
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import {allocatePractitioner, assertBookingWindow, loadBookingTargets, resolveStart, scheduledFields, type ClinicCtx} from "./appointmentBooking";
+import {isReviewEligible} from "@dentalClinicModule/utilities/services/clinicReviews";
 import {notifyClinicStaff, notifyPatient} from "./appointmentNotify";
 import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
 
@@ -125,6 +126,8 @@ export async function rescheduleAppointment(
     appointment.timeline.push({event: "rescheduled", at: now, by: byOf(input.userId), note: moveNote(fromStart, start, location.timezone, fromDentist, practitioner.displayName)});
     await appointment.save({session: ctx.session});
     await notifyPatient("rescheduled", appointment, ctx);
+    // Staff learn of a patient's own move, as of a new booking or a cancellation (DS-17).
+    if (online) await notifyClinicStaff(NotificationEventCodes.APPOINTMENT_RESCHEDULED, appointment, ctx);
 }
 
 /**
@@ -165,6 +168,10 @@ export async function completeAppointment(appointment: IAppointment, actor: Acto
     appointment.status = "completed";
     appointment.timeline.push({event: "completed", at: now, by: byOf(actor.userId)});
     await appointment.save({session: ctx.session});
+    // "How was your visit?", only to a patient who may review it (D202, DS-19); the review is left on the manage page.
+    if (await isReviewEligible(nestedEntityToRef(appointment.company)!, appointment, ctx.session ?? undefined)) {
+        await notifyPatient("visitCompleted", appointment, ctx);
+    }
 }
 
 /** The patient never came. Allowed once the start plus the clinic's grace period has passed. */

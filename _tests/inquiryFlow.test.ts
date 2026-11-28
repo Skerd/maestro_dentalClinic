@@ -54,6 +54,9 @@ import Company from "@coreModule/database/schemas/company/company";
 import Role from "@coreModule/database/schemas/role/role";
 import * as inquiryRoute from "@dentalClinicModule/api/dentalClinic/private/clinicInquiry";
 import * as portalRoute from "@dentalClinicModule/api/dentalClinic/public/patientPortal";
+import ClinicService from "@dentalClinicModule/database/schemas/clinicService/clinicService";
+import ClinicReview from "@dentalClinicModule/database/schemas/clinicReview/clinicReview";
+import Currency from "@coreModule/database/schemas/currency/currency";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import ClinicInquiry from "@dentalClinicModule/database/schemas/clinicInquiry/clinicInquiry";
 import ClinicMessage from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage";
@@ -146,6 +149,30 @@ beforeEach(() => acrossCompanies(async () => {
         ({name: "Patient", slug: `patient_${index}`, company, isSignupDefault: true, isAdmin: false, permissions: []})));
 }));
 
+describe("choosing clinics (dental Round 5)", {timeout: 60000}, () => {
+    it("shows each clinic's rating and its lowest listed price per treatment, in its currency (LV-19)", () => acrossCompanies(async () => {
+        await Promise.all([ClinicService, ClinicReview, Currency].map((model) => model.collection.deleteMany({})));
+        const euro = await Currency.create({name: "Euro", symbol: "€", abbreviation: "EUR", decimalPlaces: 2, company: clinicA});
+        await ClinicConfig.create({company: clinicA, currency: euro._id, inquiriesEnabled: true});
+        const service = (name: string, category: string, priceType: string, price: number | undefined, perTooth = false) =>
+            ({company: clinicA, name, slug: name.toLowerCase().replace(/\s+/g, "-"), category, priceType, price, perTooth, durationMinutes: 60, isActive: true, isPublic: true, deletedAt: null});
+        await ClinicService.collection.insertMany([
+            service("Implant premium", "implant", "fixed", 900, true),
+            service("Implant", "implant", "from", 650, true),
+            service("Crown", "crown", "fixed", 300),
+            service("Bone graft", "bone_graft", "on_request", undefined),
+        ]);
+        await ClinicReview.collection.insertMany([5, 4].map((rating) => ({company: clinicA, appointment: new ObjectId(), rating, deletedAt: null})));
+
+        const listed = await asPatient("/clinics", {});
+        const clinic = listed.body.data.find((row: {_id: string}) => row._id === clinicA.toString());
+        expect(clinic).toMatchObject({rating: {average: 4.5, count: 2}, currency: {_id: euro._id.toString(), abbreviation: "EUR"}});
+        // On-request prices are not a "from" price.
+        expect(clinic.fromPrices).toEqual([{category: "implant", price: 650, perTooth: true}, {category: "crown", price: 300, perTooth: false}]);
+        expect(listed.body.data.find((row: {_id: string}) => row._id === clinicB.toString())).toMatchObject({fromPrices: []});
+    }));
+});
+
 describe("a patient's request to several clinics", {timeout: 60000}, () => {
     it("opens one inquiry per clinic, shares the X-ray with exactly those clinics, and answers a retry with the same request", () => acrossCompanies(async () => {
         const opg = await upload("opg.jpg");
@@ -216,6 +243,8 @@ describe("working the request at a clinic", {timeout: 60000}, () => {
         const attached = await asPatient("/attach", {inquiry: atA!._id.toString(), files: [opg._id.toString()], fulfils: ["opg"]});
         expect(attached.body.data).toMatchObject({status: "in_review", openInfoRequests: []});
         expect((await Media.findById(opg._id))!.sharedWithCompanies.map(String)).toEqual([clinicA.toString()]);
+        // Files are not messages: the inbox's unread count stays the chat's (LV-17).
+        expect((await ClinicInquiry.findById(atA!._id))!.unreadForClinic).toBe(0);
 
         // Another account cannot touch this inquiry.
         expect((await asPatient("/attach", {inquiry: atA!._id.toString(), files: [opg._id.toString()]}, otherAccountId)).body.error_code).toBe("inquiry_not_found");

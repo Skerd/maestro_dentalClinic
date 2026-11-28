@@ -5,6 +5,8 @@ import {NotificationImportance} from "@coreModule/database/schemas/notification/
 import {NotificationCategory} from "armonia/src/modules/core/api/user/private/notifications/notifications.enum";
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import {getLogger} from "@coreModule/loggers/serverLog";
+import {receiverLanguage} from "@coreModule/domain/notifications/notificationTexts";
+import {userService} from "@coreModule/database/schemas/user/user.service";
 
 const logger = getLogger("dentalClinic_notifications");
 
@@ -14,6 +16,8 @@ type ClinicCode = (typeof NotificationEventCodes)[keyof typeof NotificationEvent
 const DESCRIPTIONS: Record<ClinicCode, (payload: Record<string, unknown>) => string> = {
     [NotificationEventCodes.APPOINTMENT_NEW]: (p) => `New appointment ${p.number ?? ""} on ${p.when ?? ""}`,
     [NotificationEventCodes.APPOINTMENT_CANCELLED]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} was cancelled by the patient`,
+    [NotificationEventCodes.APPOINTMENT_RESCHEDULED]: (p) => `The patient moved appointment ${p.number ?? ""} to ${p.when ?? ""}`,
+    [NotificationEventCodes.APPOINTMENTS_TO_CLOSE]: (p) => `${p.count ?? ""} past appointments are still open: mark each completed or no-show`,
     [NotificationEventCodes.APPOINTMENT_AWAITING_CONFIRMATION]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} still waits for your confirmation`,
     [NotificationEventCodes.APPOINTMENT_NOT_CONFIRMED]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} was cancelled: nobody confirmed it in time`,
     [NotificationEventCodes.INQUIRY_NEW]: (p) => `New estimate request ${p.number ?? ""}`,
@@ -30,13 +34,29 @@ const DESCRIPTIONS: Record<ClinicCode, (payload: Record<string, unknown>) => str
     [NotificationEventCodes.TRIP_DETAILS_ADDED]: (p) => `The patient added flight or hotel details on request ${p.number ?? ""}`,
 };
 
-/** Values for the code's translated message (`notificationTypes.json`, D117); `description` stays the English fallback. */
-function paramsOf(payload: Record<string, unknown>): Record<string, string> {
-    return {number: String(payload.number ?? ""), ...(payload.when ? {when: String(payload.when)} : {})};
+/** An appointment's time on the clinic's clock, in the reader's language (DS-30). */
+function formatWhen(startAt: string, timeZone: string, languageCode: string): string {
+    return new Intl.DateTimeFormat(languageCode, {timeZone, dateStyle: "full", timeStyle: "short"}).format(new Date(startAt));
 }
 
-/** What the notification opens: the appointment or the estimate request. */
+/**
+ * Values for the code's translated message (`notificationTypes.json`, D117); `description` stays the English fallback.
+ * The time is written in the receiver's own language, never in that of whoever caused the alert.
+ */
+function paramsOf(payload: Record<string, unknown>, languageCode: string): Record<string, string> {
+    const when = typeof payload.startAt === "string" && typeof payload.timeZone === "string"
+        ? formatWhen(payload.startAt, payload.timeZone, languageCode)
+        : payload.when ? String(payload.when) : undefined;
+    return {
+        number: String(payload.number ?? ""),
+        ...(when ? {when} : {}),
+        ...(payload.count !== undefined ? {count: String(payload.count)} : {}),
+    };
+}
+
+/** What the notification opens: the appointment or the estimate request (a list alert opens its list from its link). */
 function contentOf(payload: Record<string, unknown>): Record<string, unknown> {
+    if (!payload.appointmentId && !payload.inquiryId) return {};
     return payload.inquiryId
         ? {inquiryId: payload.inquiryId, number: payload.number}
         : {appointmentId: payload.appointmentId, number: payload.number};
@@ -47,13 +67,14 @@ function bindHandler(code: ClinicCode): void {
         const {receiverIds, payload} = event;
         for (const receiverId of receiverIds) {
             try {
+                const receiver = await userService.findById(new ObjectId(receiverId), {}, undefined, "preferredLanguage");
                 await createAndPushNotification(
                     {
                         receiver: new ObjectId(receiverId),
                         company: new ObjectId(payload.companyId as string),
                         code,
                         description: DESCRIPTIONS[code](payload),
-                        params: paramsOf(payload),
+                        params: paramsOf(payload, receiverLanguage(receiver)),
                         content: contentOf(payload),
                         importance: NotificationImportance.HIGH,
                         category: NotificationCategory.SYSTEM,

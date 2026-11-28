@@ -13,6 +13,7 @@ export const APPOINTMENT_EMAIL_TOPIC_BY_KIND: Record<PatientMessageKind, TopicKe
     rescheduled: "DENTAL_APPOINTMENT_RESCHEDULED_EMAIL",
     cancelled: "DENTAL_APPOINTMENT_CANCELLED_EMAIL",
     reminder: "DENTAL_APPOINTMENT_REMINDER_EMAIL",
+    visitCompleted: "DENTAL_APPOINTMENT_COMPLETED_EMAIL",
 };
 
 /** Each estimate-request email kind's own topic (D188). */

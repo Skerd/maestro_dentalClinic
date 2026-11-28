@@ -1,7 +1,8 @@
 /**
  * Every 15 minutes: reminds patients of confirmed appointments that start within
  * their clinic's reminder window. `reminderSentAt` is stamped first, so a
- * reminder goes out at most once even if two runs overlap; a reschedule clears it.
+ * reminder goes out at most once even if two runs overlap; a reschedule clears it. A visit confirmed or moved inside
+ * the window gets none: the patient just had the email with its time.
  * The window is a span of instants, the same in every timezone; each reminder is in the patient's language.
  */
 
@@ -18,6 +19,12 @@ const BATCH_SIZE = 200;
 
 /** When the job runs; tests pin it. */
 export type AppointmentReminderClock = {now?: Date};
+
+/** When the patient last got the visit's time by email (its confirmation or a move) inside the reminder window. */
+function toldWithinWindow(timeline: {event: string; at: Date}[], startAt: Date, reminderHoursBefore: number): boolean {
+    const windowStart = startAt.getTime() - reminderHoursBefore * HOUR;
+    return timeline.some((step) => (step.event === "confirmed" || step.event === "rescheduled") && step.at.getTime() >= windowStart);
+}
 
 export async function runAppointmentReminders(company: ObjectId, parentLogger?: serverLogger, clock: AppointmentReminderClock = {}): Promise<void> {
     const logger = getLogger("appointment_reminders", parentLogger);
@@ -41,6 +48,8 @@ export async function runAppointmentReminders(company: ObjectId, parentLogger?: 
             // Claim it: only the run that sets the stamp sends.
             const claimed = await appointmentService.updateOne({_id: appointment._id, reminderSentAt: {$exists: false}}, {$set: {reminderSentAt: now}});
             if (!claimed.modifiedCount) continue;
+            // Booked, confirmed or moved already inside the window: that email was the reminder (DS-31).
+            if (toldWithinWindow(appointment.timeline, appointment.startAt, config.reminderHoursBefore)) continue;
             try {
                 await notifyPatient("reminder", appointment, {languageCode});
                 sent += 1;

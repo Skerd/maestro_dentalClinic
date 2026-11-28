@@ -29,6 +29,15 @@ vi.mock("@dentalClinicModule/utilities/emails/sendPatientMail", () => ({
     patientSmsText: () => "",
 }));
 
+// Staff alerts are captured where they leave the module.
+const {alerts} = vi.hoisted(() => ({alerts: [] as {code: string; payload: Record<string, unknown>}[]}));
+vi.mock("@coreModule/domain/notifications/notificationEventBus", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@coreModule/domain/notifications/notificationEventBus")>()),
+    emitNotificationEvent: (code: string, args: {payload: Record<string, unknown>}) => {
+        alerts.push({code, payload: args.payload});
+    },
+}));
+
 import {allPermissionTags, appFor, callerHeader, type TestCaller} from "@coreModule/_tests/httpHarness";
 import Company from "@coreModule/database/schemas/company/company";
 import Role from "@coreModule/database/schemas/role/role";
@@ -46,6 +55,7 @@ import * as serviceRoute from "@dentalClinicModule/api/dentalClinic/private/clin
 import * as practitionerRoute from "@dentalClinicModule/api/dentalClinic/private/practitioner";
 import * as configRoute from "@dentalClinicModule/api/dentalClinic/private/clinicConfig";
 import {runPendingAppointmentFollowUp} from "@dentalClinicModule/utilities/cronJobs/pendingAppointmentJob";
+import {runAppointmentsToCloseAlert} from "@dentalClinicModule/utilities/cronJobs/appointmentsToCloseJob";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import ClinicLocation from "@dentalClinicModule/database/schemas/clinicLocation/clinicLocation";
 import ClinicService from "@dentalClinicModule/database/schemas/clinicService/clinicService";
@@ -139,6 +149,7 @@ beforeEach(() => asCompany(async () => {
     await Promise.all([ClinicConfig, ClinicLocation, ClinicService, Practitioner, ScheduleException, Appointment, Patient, Currency]
         .map((model) => model.collection.deleteMany({})));
     mail.sent = [];
+    alerts.length = 0;
     const currency = await Currency.create({name: "Swiss franc", symbol: "CHF", abbreviation: "CHF", decimalPlaces: 2, company: companyId});
     await ClinicConfig.create({
         company: companyId, currency: currency._id, publicBookingEnabled: true, slotIntervalMinutes: 30, minNoticeHours: 0, maxAdvanceDays: 365,
@@ -509,6 +520,62 @@ describe("the front desk (dental Round 4)", {timeout: 60000}, () => {
         expect(stored!.timeline.at(-1)!.note).toBeUndefined();
         // An online booking names no staff member.
         expect(stored!.timeline.every((step) => !step.by)).toBe(true);
+    }));
+});
+
+describe("the patient's side (dental Round 5)", {timeout: 60000}, () => {
+    const view = (token: string) => request(app).post("/api/dentalClinic/clinicStorefront/manage").set(callerHeader(admin)).send({token});
+
+    it("lets the patient move their visit by a little: their own time does not block the times next to it (DS-24)", () => asCompany(async () => {
+        const {body} = await book();
+        // 09:00 + 30 min + 15 min clean-up keeps 09:00 and 09:30 busy for anyone else.
+        expect(slotTimes(await slots())).not.toContain("09:30");
+        const own = slotTimes(await slots({manageToken: body.data.manageToken}));
+        expect(own).toEqual(expect.arrayContaining(["09:00", "09:30"]));
+        expect((await slots({manageToken: "not-a-link"})).body.error_code).toBe("link_no_longer_valid");
+    }));
+
+    it("offers Move only while the treatment is still booked online, and gives the clinic's phone (DS-25, DS-27)", () => asCompany(async () => {
+        await ClinicLocation.updateOne({_id: new ObjectId(locationId)}, {$set: {phone: "+41 44 000 00 00"}});
+        const {body} = await book();
+        expect((await view(body.data.manageToken)).body.data).toMatchObject({canReschedule: true, locationPhone: "+41 44 000 00 00"});
+        await ClinicService.updateOne({_id: new ObjectId(serviceId)}, {$set: {onlineBookable: false}});
+        expect((await view(body.data.manageToken)).body.data).toMatchObject({canReschedule: false, canCancel: true});
+    }));
+
+    it("tells staff when the patient moves their visit, as when they book or cancel (DS-17)", () => asCompany(async () => {
+        await ClinicConfig.updateOne({company: companyId}, {$set: {notifyUsers: [new ObjectId(admin.userId)]}});
+        const {body} = await book();
+        alerts.length = 0;
+        expect((await manage("/reschedule", {token: body.data.manageToken, date: DATE, time: "10:00"})).status).toBe(200);
+        expect(alerts.map((alert) => alert.code)).toEqual(["APPOINTMENT_RESCHEDULED"]);
+        expect(alerts[0].payload).toMatchObject({number: body.data.appointment.number, timeZone: ZURICH});
+        // Staff moving it themselves do not alert themselves.
+        alerts.length = 0;
+        expect((await action("reschedule", {_id: body.data.appointment._id, date: DATE, time: "11:00"})).status).toBe(200);
+        expect(alerts).toEqual([]);
+    }));
+
+    it("lists visits over but still open as \"To close\", alerts once a day while any wait, and asks the patient for a review on closing (DS-19)", () => asCompany(async () => {
+        await ClinicConfig.updateOne({company: companyId}, {$set: {notifyUsers: [new ObjectId(admin.userId)]}});
+        const online = await book();
+        const staff = await staffBook({time: "10:00", patient: {...patient, email: "bob@example.com", firstName: "Bob"}});
+        await Appointment.updateMany({}, {$set: {startAt: new Date(Date.now() - 2 * HOUR), endAt: new Date(Date.now() - HOUR)}});
+        const list = await request(app).post("/api/dentalClinic/appointment").set(callerHeader(admin)).send({limit: 10, offset: 0, when: "toClose"});
+        expect(list.body.data).toHaveLength(2);
+
+        alerts.length = 0;
+        expect(await runAppointmentsToCloseAlert(companyId)).toBe(2);
+        expect(alerts).toEqual([expect.objectContaining({code: "APPOINTMENTS_TO_CLOSE", payload: expect.objectContaining({count: 2})})]);
+
+        mail.sent = [];
+        expect((await action("complete", {_id: online.body.data.appointment._id})).body.status).toBe("completed");
+        expect((await action("noShow", {_id: staff.body._id})).body.status).toBe("no_show");
+        // Only the online booking may be reviewed (D202), so only it gets the email.
+        expect(mail.sent.map((message) => message.kind)).toEqual(["visitCompleted"]);
+        alerts.length = 0;
+        expect(await runAppointmentsToCloseAlert(companyId)).toBe(0);
+        expect(alerts).toEqual([]);
     }));
 });
 

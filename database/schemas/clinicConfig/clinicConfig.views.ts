@@ -410,6 +410,8 @@ export const clinicConfigEditFormView: ViewConfig = {
                                 name: "privacyNoticeText",
                                 widget: "#Textarea",
                                 label: "form.privacyNoticeTextLabel",
+                                // Without a notice, online booking asks for no consent (DS-29).
+                                description: "form.privacyNoticeTextDescription",
                                 placeholder:
                                     "form.privacyNoticeTextPlaceholder",
                                 widgetProps: {

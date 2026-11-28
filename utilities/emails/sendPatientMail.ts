@@ -17,7 +17,7 @@ import {sendMail} from "@coreModule/utilities/emails/mailDeliveryService";
 const LOCALES_ROOT = path.join(__dirname, "static", "locales");
 const TEMPLATE_DIR = path.join(__dirname, "templates", "patient");
 
-export type PatientMessageKind = "requested" | "confirmed" | "rescheduled" | "cancelled" | "reminder";
+export type PatientMessageKind = "requested" | "confirmed" | "rescheduled" | "cancelled" | "reminder" | "visitCompleted";
 
 /** Copy suffix per kind: `subject{X}`, `heading{X}`, `preheader{X}`, `intro{X}`, `closing{X}`. */
 const KIND_SUFFIX: Record<PatientMessageKind, string> = {
@@ -26,6 +26,7 @@ const KIND_SUFFIX: Record<PatientMessageKind, string> = {
     rescheduled: "Rescheduled",
     cancelled: "Cancelled",
     reminder: "Reminder",
+    visitCompleted: "VisitCompleted",
 };
 
 export type PatientMessage = {
@@ -42,6 +43,12 @@ export type PatientMessage = {
     location: string;
     /** Only when the clinic lets messages name the treatment. */
     serviceName?: string;
+    /** The location's phone, for "call the clinic" (DS-25). */
+    locationPhone?: string;
+    /** Who cancelled: the clinic's cancellation says so, as staff's reason is internal (DS-26). */
+    cancelledBy?: "patient" | "staff";
+    /** The clinic's booking page: a cancelled visit's next step is a new booking (DS-26). */
+    bookAgainUrl?: string;
     manageToken: string;
     /** The manage page on the clinic's own site; the token is appended. */
     manageUrl: string;
@@ -80,11 +87,16 @@ export async function sendPatientMail(data: PatientMessage): Promise<void> {
     pushRow(rows, loc.labelWith, data.practitionerName);
     pushRow(rows, loc.labelWhere, data.location);
     pushRow(rows, loc.labelWhat, data.serviceName);
+    pushRow(rows, loc.labelPhone, data.locationPhone);
 
+    // A cancelled visit leads to a new booking, a finished one to a review (on its manage page), the rest to the visit.
+    const cta = data.kind === "cancelled"
+        ? (data.bookAgainUrl ? ctaButtonHtml(loc.bookAgainLinkText ?? "", data.bookAgainUrl, loc.fallbackLabel ?? "") : "")
+        : ctaButtonHtml(loc[data.kind === "visitCompleted" ? "reviewLinkText" : "manageLinkText"] ?? "", manageUrl(data), loc.fallbackLabel ?? "");
     const bodyInner = applyPlaceholders(readTemplate("body.html"), {
-        intro: loc[`intro${suffix}`] ?? "",
+        intro: loc[data.kind === "cancelled" && data.cancelledBy === "staff" ? "introCancelledByClinic" : `intro${suffix}`] ?? "",
         detailsSummary: summaryCardHtml(loc.summaryTitle ?? "", rows),
-        cta: ctaButtonHtml(loc.manageLinkText ?? "", manageUrl(data), loc.fallbackLabel ?? ""),
+        cta,
         closing: loc[closingKey] ?? "",
         account: data.accountUrl
             ? applyPlaceholders(readTemplate("account.html"), {
@@ -99,6 +111,8 @@ export async function sendPatientMail(data: PatientMessage): Promise<void> {
     html = applyPlaceholders(html, {
         greeting: localized(strings, "greeting", {fullName: escapeHtml(data.fullName)}),
         bodyInner,
+        // The clinic's own email: its name heads it, not the platform's (DS-32).
+        brandName: escapeHtml(data.companyName),
         companyName: escapeHtml(data.companyName),
         pageName,
         year: currentYear(),
@@ -187,6 +201,8 @@ export async function sendInquiryMail(data: InquiryMessage): Promise<void> {
         greeting: localized(strings, "greeting", {fullName: escapeHtml(data.fullName)}),
         bodyInner,
         companyName: escapeHtml(data.companyName),
+        // Estimate-request emails keep the platform heading them, as before: a request can go to several clinics.
+        brandName: pageName,
         pageName,
         year: currentYear(),
     });

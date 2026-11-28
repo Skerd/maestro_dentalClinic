@@ -102,7 +102,10 @@ beforeEach(() => asCompany(async () => {
         .map((model) => model.collection.deleteMany({})));
     mail.sent = [];
     const currency = await Currency.create({name: "Swiss franc", symbol: "CHF", abbreviation: "CHF", decimalPlaces: 2, company: companyId});
-    await ClinicConfig.create({company: companyId, currency: currency._id, publicBookingEnabled: true, slotIntervalMinutes: 30, cancellationDeadlineHours: 24, maxAdvanceDays: 365});
+    await ClinicConfig.create({
+        company: companyId, currency: currency._id, publicBookingEnabled: true, slotIntervalMinutes: 30, cancellationDeadlineHours: 24, maxAdvanceDays: 365,
+        privacyNoticeText: "We keep your booking details to run your appointment.",
+    });
     const location = await ClinicLocation.create({
         company: companyId,
         name: "Zurich Centre",
@@ -202,6 +205,11 @@ describe("booking an appointment", {timeout: 60000}, () => {
 
     it("refuses bookings without privacy consent, and before public booking is on", () => asCompany(async () => {
         expect((await book({acceptPrivacy: false})).body.error_code).toBe("appointment_privacy_not_accepted");
+        // A clinic without a notice asks for no consent, and records none (DS-29).
+        await ClinicConfig.updateOne({company: companyId}, {$unset: {privacyNoticeText: ""}});
+        const withoutNotice = await book({acceptPrivacy: false});
+        expect(withoutNotice.status).toBe(200);
+        expect((await Appointment.findById(withoutNotice.body.data.appointment._id))!.consent).toBeUndefined();
         await ClinicConfig.updateOne({company: companyId}, {$set: {publicBookingEnabled: false}});
         expect((await book()).body.error_code).toBe("dental_clinic_not_configured");
     }));

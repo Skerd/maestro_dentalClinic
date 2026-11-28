@@ -207,13 +207,15 @@ export async function availableSlots(input: {
     fromDate: string;
     days: number;
     now: Date;
+    /** The visit being moved: its own time is free for it. */
+    excludeAppointmentId?: ObjectId;
 }): Promise<DaySlots[]> {
-    const {companyId, rules, service, location, practitioners, fromDate, days, now} = input;
+    const {companyId, rules, service, location, practitioners, fromDate, days, now, excludeAppointmentId} = input;
     const timeZone = location.timezone;
     const lastDate = addLocalDays(fromDate, days - 1);
     const range = {start: localDayInterval(fromDate, timeZone).start, end: localDayInterval(lastDate, timeZone).end};
     const busy = practitioners.length
-        ? await busyIntervals({companyId, practitionerIds: practitioners.map((p) => p._id), locationId: location._id, range: paddedRange(range, service)})
+        ? await busyIntervals({companyId, practitionerIds: practitioners.map((p) => p._id), locationId: location._id, range: paddedRange(range, service), excludeAppointmentId})
         : new Map<string, TimeInterval[]>();
 
     const byStart = new Map<number, string[]>();

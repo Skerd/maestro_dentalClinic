@@ -184,8 +184,8 @@ export async function attachInquiryFiles(
     // Shared first: an inquiry may only reference files its clinic can open (D104).
     await shareFiles(added, [inquiryCompanyId(inquiry)], ctx);
     inquiry.set("files", [...idsOf(inquiry.files), ...added]);
+    // Unread counts chat messages only; new files have their own alert and history line (LV-17).
     await fulfilInfoRequests(inquiry, fulfils, record(inquiry, "files_added", input), ctx);
-    inquiry.unreadForClinic += 1;
     await inquiry.save({session: ctx.session});
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_FILES_ADDED, inquiry, ctx);
 }
@@ -293,8 +293,8 @@ export async function submitMedicalHistory(
     if (!open.length && !chosen.length) throw apiValidationException("inquiry_invalid_status", "", null, ctx.languageCode);
     for (const inquiry of open) {
         inquiry.set("medicalHistory", history);
+        // Not a message: it has its own alert and history line, and the unread count stays the chat's (LV-17).
         await fulfilInfoRequests(inquiry, ["medical_history"], record(inquiry, "medical_history", {...input, now}), ctx);
-        inquiry.unreadForClinic += 1;
         await inquiry.save({session: ctx.session});
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_MEDICAL_HISTORY, inquiry, ctx);
     }

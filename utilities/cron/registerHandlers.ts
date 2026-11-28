@@ -3,6 +3,7 @@ import {runAppointmentReminders} from "@dentalClinicModule/utilities/cronJobs/ap
 import {runPendingAppointmentFollowUp} from "@dentalClinicModule/utilities/cronJobs/pendingAppointmentJob";
 import {runAppointmentRetention} from "@dentalClinicModule/utilities/cronJobs/appointmentRetentionJob";
 import {runInquiryResponseAlerts} from "@dentalClinicModule/utilities/cronJobs/inquiryResponseAlertJob";
+import {runAppointmentsToCloseAlert} from "@dentalClinicModule/utilities/cronJobs/appointmentsToCloseJob";
 import {expirePlans, remindExpiringPlans} from "@dentalClinicModule/utilities/services/treatmentPlans";
 import {CONSTANTS} from "@coreModule/environment";
 
@@ -28,6 +29,18 @@ export function registerDentalClinicCronHandlers(): void {
         defaultJob: {
             name: "Appointment data retention",
             cronExpression: "0 30 3 * * *",
+            priority: 5,
+        },
+    });
+
+    registerCronHandler({
+        code: "dentalClinic.appointmentsToClose",
+        handler: async (ctx) => {
+            await runAppointmentsToCloseAlert(ctx.company, ctx.logger);
+        },
+        defaultJob: {
+            name: "Past appointments still open",
+            cronExpression: "0 0 8 * * *",
             priority: 5,
         },
     });

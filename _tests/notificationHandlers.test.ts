@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({createAndPush: vi.fn<Parameters<typeof createAn
 
 // The notification itself is recorded, not stored or pushed.
 vi.mock("@coreModule/domain/notifications/notificationDomainService", () => ({createAndPushNotification: mocks.createAndPush}));
+// The receiver reads German; no database here.
+vi.mock("@coreModule/database/schemas/user/user.service", () => ({userService: {findById: async () => ({preferredLanguage: "de-CH"})}}));
 
 import {notificationEventBus} from "@coreModule/domain/notifications/notificationEventBus";
 import {registerDentalClinicNotificationHandlers} from "@dentalClinicModule/domain/notifications/dentalClinicNotificationHandlers";
@@ -36,6 +38,18 @@ describe("dentalClinic alerts carry their message values (D117)", () => {
         expect(await paramsOf(NotificationEventCodes.APPOINTMENT_NEW, {appointmentId: "a1", number: "AP-1", when: "1 Dec 2026, 09:00"}))
             .toEqual({number: "AP-1", when: "1 Dec 2026, 09:00"});
         expect(await paramsOf(NotificationEventCodes.INQUIRY_NEW, {inquiryId: "i1", number: "IQ-1"})).toEqual({number: "IQ-1"});
+    });
+
+    it("writes the time in the receiver's language, not in that of whoever caused the alert (DS-30)", async () => {
+        const params = await paramsOf(NotificationEventCodes.APPOINTMENT_RESCHEDULED, {
+            appointmentId: "a1", number: "AP-1", startAt: "2026-12-01T08:00:00.000Z", timeZone: "Europe/Zurich", when: "Tuesday, December 1, 2026 at 9:00 AM",
+        });
+        expect(params).toEqual({number: "AP-1", when: new Intl.DateTimeFormat("de-CH", {timeZone: "Europe/Zurich", dateStyle: "full", timeStyle: "short"}).format(new Date("2026-12-01T08:00:00.000Z"))});
+        expect(params?.when).toContain("Dezember");
+    });
+
+    it("counts the visits waiting to be closed", async () => {
+        expect(await paramsOf(NotificationEventCodes.APPOINTMENTS_TO_CLOSE, {count: 3})).toEqual({number: "", count: "3"});
     });
 
     it("has a message and title for every code in the shared texts (D128)", () => {

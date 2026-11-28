@@ -71,7 +71,12 @@ export function appointmentsToDTO(appointments: IAppointment[]): Appointment[] {
  * What the patient sees: their own appointment without staff data (timeline,
  * who did what, notes). `currency` must be populated to show a price.
  */
-export function appointmentToPublic(appointment: IAppointment, now = new Date()): PublicAppointment {
+export function appointmentToPublic(
+    appointment: IAppointment,
+    now = new Date(),
+    /** What the stored booking cannot say: whether it can still be moved online, and the location's phone. */
+    live: {movable: boolean; locationPhone?: string} = {movable: true},
+): PublicAppointment {
     const open = appointment.status === "pending" || appointment.status === "confirmed";
     const {snapshot} = appointment;
     return {
@@ -97,6 +102,8 @@ export function appointmentToPublic(appointment: IAppointment, now = new Date())
         cancelUntil: dateToISOString(cancelUntil(appointment)),
         rescheduleUntil: dateToISOString(rescheduleUntil(appointment)),
         canCancel: open && now <= cancelUntil(appointment),
-        canReschedule: open && now <= rescheduleUntil(appointment),
+        // A treatment, location or dentist no longer booked online cannot be moved online either (DS-27).
+        canReschedule: open && live.movable && now <= rescheduleUntil(appointment),
+        locationPhone: live.locationPhone,
     };
 }

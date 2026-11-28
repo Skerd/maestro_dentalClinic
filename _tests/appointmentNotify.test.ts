@@ -4,10 +4,10 @@ import {ObjectId} from "mongodb";
 // D178: an appointment booked signed in links to the patient's account on the portal; a guest's booking is in no account.
 const {sent, companyId} = vi.hoisted(() => {
     process.env.SINFONIA_CLIENT_URLS = "core=http://panel.example.test:5211,portal=http://portal.example.test:5212";
-    return {sent: [] as {accountUrl?: string; manageUrl: string}[], companyId: {value: ""}};
+    return {sent: [] as {accountUrl?: string; manageUrl: string; locationPhone?: string; when: string}[], companyId: {value: ""}};
 });
 vi.mock("@dentalClinicModule/utilities/emails/sendPatientMail", () => ({
-    sendPatientMail: vi.fn(async (mail: {accountUrl?: string; manageUrl: string}) => {
+    sendPatientMail: vi.fn(async (mail: {accountUrl?: string; manageUrl: string; locationPhone?: string; when: string}) => {
         sent.push(mail);
     }),
     patientSmsText: () => "",
@@ -20,6 +20,9 @@ vi.mock("@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service"
     clinicConfigService: {findForCompany: vi.fn(async () => null)},
 }));
 vi.mock("@coreModule/utilities/security/recordAccessToken", () => ({generateRecordAccessToken: () => "token"}));
+vi.mock("@dentalClinicModule/database/schemas/clinicLocation/clinicLocation.service", () => ({
+    clinicLocationService: {findOne: vi.fn(async () => ({phone: "+355 4 222 3333"}))},
+}));
 
 import Appointment from "@dentalClinicModule/database/schemas/appointment/appointment";
 import {notifyPatient} from "@dentalClinicModule/utilities/services/appointmentNotify";
@@ -55,5 +58,11 @@ describe("notifyPatient", () => {
         await notifyPatient("confirmed", appointment(), {languageCode: "en-US"});
         expect(sent).toHaveLength(1);
         expect(sent[0].accountUrl).toBeUndefined();
+    });
+
+    it("gives the clinic's phone and the time with its zone, for a patient reading it abroad (DS-25, DS-32)", async () => {
+        await notifyPatient("confirmed", appointment(), {languageCode: "en-US"});
+        expect(sent[0].locationPhone).toBe("+355 4 222 3333");
+        expect(sent[0].when).toMatch(/10:00.*(GMT\+1|CET)$/);
     });
 });
