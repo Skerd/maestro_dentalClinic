@@ -69,7 +69,7 @@ export function appointmentsToDTO(appointments: IAppointment[]): Appointment[] {
 
 /**
  * What the patient sees: their own appointment without staff data (timeline,
- * who did what). `currency` must be populated to show a price.
+ * who did what, notes). `currency` must be populated to show a price.
  */
 export function appointmentToPublic(appointment: IAppointment, now = new Date()): PublicAppointment {
     const open = appointment.status === "pending" || appointment.status === "confirmed";
@@ -93,7 +93,7 @@ export function appointmentToPublic(appointment: IAppointment, now = new Date())
         startAt: dateToISOString(appointment.startAt),
         endAt: dateToISOString(appointment.endAt),
         patient: patientToDTO(appointment.patient),
-        note: appointment.note,
+        // No note: staff write theirs on the booking too, and the patient's own is not shown back (DS-28).
         cancelUntil: dateToISOString(cancelUntil(appointment)),
         rescheduleUntil: dateToISOString(rescheduleUntil(appointment)),
         canCancel: open && now <= cancelUntil(appointment),

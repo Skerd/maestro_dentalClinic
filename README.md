@@ -16,6 +16,7 @@ Requires `HEALTH_DATA_MASTER_KEY` (base64, 32 bytes; `environment.validator.ts`)
 - Card payments are "Coming soon" while finance's `CARD_PAYMENTS_AVAILABLE` is off (D190): `/patientPortal/payDeposit` answers `treatment_plan_card_payments_coming_soon`; the patient pays the deposit at the clinic, or by transfer to the clinic's `Company.bankAccount` (sent as the plan's `bankTransfer`, with the plan number as reference, only while a deposit is due), and staff record it with the plan's `recordPayment` action.
 - A patient reviews a completed appointment once, from the emailed manage link (`POST /api/dentalClinic/clinicStorefront/manage/review`); it shows at once under their first name and last initial (D191). Staff never write, change or delete a review: the panel create is refused (`clinic_review_written_by_patient_only`), its words are not writable and the delete is refused; they can report one to the platform. The site reads the reviews (`/clinicStorefront/reviews`) and the portal's treatment cards show the clinic's average (D178).
 - People report a treatment or a review to the platform from the clinic's site (D191): `moduleBootstrap.reportables` declares `dentalClinic.treatment` and `dentalClinic.review` (`domain/reports/dentalClinicReportables.ts`); a treatment or review the platform hides (`hiddenByPlatform`) leaves the portal, the clinic's site, online booking and every average.
+- Privacy until the patient chooses (dental Round 1): a portal request's history hides the patient's name, email and account until they share their contact (`moduleBootstrap.auditTimelineMasks`, `domain/audit/inquiryAuditMask.ts`, D200), the medical-history signature is masked like the last name, the patient's file names become neutral (`image-4f3a2b.jpg`), and a clinic that declines, loses or is withdrawn from gives back the files (sent with the request and in chat) and the medical history. The request description and the conversation are health data (D201). A patient's own request cannot be deleted (`inquiry_patient_request_not_deletable`), a quote of a clinic the platform suspended or hid cannot be accepted (`treatment_plan_clinic_unavailable`), staff can book only for accounts already in the clinic (`appointment_customer_not_found`), and only online bookings or verified accounts may review (`clinic_review_not_eligible`, D202).
 
 ## Directory layout
 
@@ -23,7 +24,7 @@ Requires `HEALTH_DATA_MASTER_KEY` (base64, 32 bytes; `environment.validator.ts`)
 dentalClinic/
 ├── api/dentalClinic/private/      # CRUD routes, @actions, day view, my appointments
 ├── api/dentalClinic/public/       # clinicStorefront (slots, book, manage, reviews)
-├── database/moduleBootstrap.ts    # models, default roles, onAccountVerified (a verified account claims its guest appointments, P23.9), reportables (D191)
+├── database/moduleBootstrap.ts    # models, default roles, onAccountVerified (a verified account claims its guest appointments, P23.9), reportables (D191), auditTimelineMasks (D200)
 ├── database/schemas/<resource>/   # models, indexes, services, snippets, views
 ├── domain/notifications/          # staff alerts
 ├── utilities/                     # services, mappers, emails, cron jobs

@@ -27,6 +27,18 @@ function contactToDTO(inquiry: IClinicInquiry): ClinicInquiry["contact"] {
     return {firstName, lastName, email, phone, whatsapp, country: mappedCountry, preferredLanguage};
 }
 
+/** "Nina Weber" → "Nina W.", the way the last name is masked. */
+function maskedName(name: string): string {
+    const [first = "", ...rest] = name.trim().split(/\s+/);
+    return [first, ...rest.map((part) => `${part.charAt(0)}.`)].join(" ");
+}
+
+/** The questionnaire is signed with the full name, which the mask must hide like the contact (DT-02). */
+function medicalHistoryForClinic(inquiry: IClinicInquiry): ClinicInquiry["medicalHistory"] {
+    const history = medicalHistoryToDTO(inquiry.medicalHistory);
+    return history && !inquiry.contactShared ? {...history, signedName: maskedName(history.signedName)} : history;
+}
+
 /** A portal request is created by the patient's own account, whose full name the mask must hide too. */
 function ownershipToDTO(inquiry: IClinicInquiry): ReturnType<typeof mapOwnershipToDTO> {
     const {createdBy, ...ownership} = mapOwnershipToDTO(inquiry);
@@ -43,6 +55,7 @@ export function clinicInquiryToDTO(inquiry: IClinicInquiry): ClinicInquiry {
         source: inquiry.source,
         contact: contactToDTO(inquiry),
         contactShared: inquiry.contactShared,
+        fromPatientAccount: !!inquiry.account,
         treatmentsWanted: [...(inquiry.treatmentsWanted ?? [])],
         description: inquiry.description,
         travelFrom: inquiry.travelFrom,
@@ -57,7 +70,7 @@ export function clinicInquiryToDTO(inquiry: IClinicInquiry): ClinicInquiry {
             requestedAt: dateToISOString(requestedAt),
             fulfilledAt: optionalIso(fulfilledAt),
         })),
-        medicalHistory: medicalHistoryToDTO(inquiry.medicalHistory),
+        medicalHistory: medicalHistoryForClinic(inquiry),
         assignedTo: mapSnippet<SimpleBlankUser>()(inquiry.assignedTo, SimpleBlankUserSnippet),
         patient: mapSnippet<PatientSimple>()(inquiry.patient, PatientSimpleSnippet),
         firstResponseAt: optionalIso(inquiry.firstResponseAt),

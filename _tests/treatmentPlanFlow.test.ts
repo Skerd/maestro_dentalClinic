@@ -212,7 +212,7 @@ afterAll(async () => {
 beforeEach(() => acrossCompanies(async () => {
     await Promise.all([ClinicInquiry, ClinicMessage, Patient, ClinicConfig, TreatmentPlan, Media, Currency, PaymentTransaction, PatientTrip].map((model) => model.collection.deleteMany({})));
     await Company.collection.deleteMany({});
-    await Company.collection.insertMany([clinicA, clinicB, platformId].map((_id, index) => ({_id, name: `Company ${index}`, vat: `VAT-${index}`})));
+    await Company.collection.insertMany([clinicA, clinicB, platformId].map((_id, index) => ({_id, name: `Company ${index}`, vat: `VAT-${index}`, isActive: true})));
     mail.sent = [];
     // The portal account, a member of the platform only, and each clinic's signup role.
     await Promise.all([User, Role].map((model) => model.collection.deleteMany({})));
@@ -358,6 +358,16 @@ describe("the patient accepting a quote", {timeout: 60000}, () => {
         expect((await TreatmentPlan.findById(id))!.status).toBe("expired");
         expect((await asPatient("/acceptPlan", {plan: id, signedName: "Giulia Bianchi", acceptTerms: true})).body.error_code).toBe("treatment_plan_invalid_status");
     }));
+
+    it("refuses a quote of a clinic the platform suspended since, and hands it nothing (DT-15)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const id = await sentPlan(staffA, atA);
+        await Company.collection.updateOne({_id: clinicA}, {$set: {suspendedAt: new Date()}});
+        const refused = await asPatient("/acceptPlan", {plan: id, signedName: "Giulia Bianchi", acceptTerms: true});
+        expect(refused.body.error_code).toBe("treatment_plan_clinic_unavailable");
+        expect((await ClinicInquiry.findById(atA))!.contactShared).toBe(false);
+        expect((await TreatmentPlan.findById(id))!.status).toBe("sent");
+    }));
 });
 
 describe("staff recording an acceptance (P8.4b)", {timeout: 60000}, () => {
@@ -427,7 +437,8 @@ describe("the medical history", {timeout: 60000}, () => {
         await asPatient("/medicalHistory", {requestGroup, answers: answers({diabetes: "yes"}), signedName: "Giulia Bianchi"});
         const updated = await Patient.findById(folder!._id);
         expect(updated!.medicalHistory!.answers.find((row) => row.question === "diabetes")!.answer).toBe("yes");
-        expect((await ClinicInquiry.findById(atB))!.medicalHistory!.answers.find((row) => row.question === "diabetes")!.answer).toBe("no");
+        // The clinic the patient did not choose gave the history back when it lost the request (DT-09), and gets no newer one.
+        expect((await ClinicInquiry.findById(atB))!.medicalHistory).toBeUndefined();
     }));
 });
 

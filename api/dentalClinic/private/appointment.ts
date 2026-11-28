@@ -16,7 +16,7 @@ import {appointmentToDTO, appointmentsToDTO} from "@dentalClinicModule/utilities
 import {buildAppointment, loadBookingTargets} from "@dentalClinicModule/utilities/services/appointmentBooking";
 import {appointmentScopeFilter} from "@dentalClinicModule/utilities/services/clinicAccess";
 import {notifyPatient} from "@dentalClinicModule/utilities/services/appointmentNotify";
-import {findOrCreatePatient, loadPatientOrThrow} from "@dentalClinicModule/utilities/services/patientRecords";
+import {findOrCreatePatient, loadClinicCustomerOrThrow, loadPatientOrThrow} from "@dentalClinicModule/utilities/services/patientRecords";
 
 export const basePath = "/api/dentalClinic/appointment";
 
@@ -75,7 +75,7 @@ export const {router} = createCrudRouter({
         const ctx = {session, logger, languageCode, auditUserId: actionUserCtx.userId};
         const config = await clinicConfigService.getOrCreateForCompany(company._id, ctx);
         const {service, location} = await loadBookingTargets(company._id, params, {languageCode, online: false, session});
-        const customerId = params.customer ? new ObjectId(String(params.customer)) : undefined;
+        const customerId = params.customer ? await loadClinicCustomerOrThrow(company._id, String(params.customer), ctx) : undefined;
         // Staff pick the folder when they know the patient, and its contact is used; otherwise the typed contact
         // is required and a folder is found or opened from it (UX-05: pick before type).
         const folder = params.patientRecord ? await loadPatientOrThrow(company._id, String(params.patientRecord), ctx) : undefined;

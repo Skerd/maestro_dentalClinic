@@ -31,6 +31,7 @@ import {getLogger} from "@coreModule/loggers/serverLog";
 import type {ReportableDefinition} from "@coreModule/domain/reports/reportables";
 import {asCrossTenant, withTenant} from "@coreModule/utilities/endpoints/tenantScope";
 import Company from "@coreModule/database/schemas/company/company";
+import User from "@coreModule/database/schemas/user/user";
 import Currency from "@coreModule/database/schemas/currency/currency";
 import * as appointmentRoute from "@dentalClinicModule/api/dentalClinic/private/appointment";
 import * as clinicReviewRoute from "@dentalClinicModule/api/dentalClinic/private/clinicReview";
@@ -158,6 +159,28 @@ describe("clinic reviews (D178)", {timeout: 60000}, () => {
         expect(again.body.error_code).toBe("clinicReview_already_exists");
         expect((await storefront("/manage", {token})).body.canReview).toBe(false);
         expect(await ClinicReview.countDocuments({})).toBe(1);
+    }));
+
+    it("lets no one review a visit staff booked for a patient without a verified account (D202, DS-02)", () => asCompany(async () => {
+        const {id, token} = await booked();
+        await completed(id);
+        await Appointment.collection.updateOne({_id: new ObjectId(id)}, {$set: {source: "staff"}});
+        expect((await storefront("/manage", {token})).body.canReview).toBe(false);
+        expect((await storefront("/manage/review", {token, rating: 5})).body.error_code).toBe("clinic_review_not_eligible");
+        expect(await ClinicReview.countDocuments({})).toBe(0);
+    }));
+
+    it("lets no one review a visit booked under the email of someone working at the clinic (D202, DS-02)", () => asCompany(async () => {
+        await User.collection.deleteMany({username: patient.email});
+        await User.collection.insertOne({_id: new ObjectId(), username: patient.email, companies: [companyId], roles: [{_id: new ObjectId(), company: companyId, roles: [new ObjectId()], active: "active"}]});
+        try {
+            const {id, token} = await booked();
+            await completed(id);
+            expect((await storefront("/manage", {token})).body.canReview).toBe(false);
+            expect((await storefront("/manage/review", {token, rating: 5})).body.error_code).toBe("clinic_review_not_eligible");
+        } finally {
+            await User.collection.deleteMany({username: patient.email});
+        }
     }));
 
     it("refuses a link that is not the appointment's current one", () => asCompany(async () => {

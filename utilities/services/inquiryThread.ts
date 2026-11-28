@@ -52,6 +52,8 @@ export async function postInquiryMessage(
     assertCanMessage(inquiry, ctx.languageCode);
     const now = input.now ?? new Date();
     const companyId = inquiryCompanyId(inquiry);
+    // Shared first: the message may only point to files its clinic can open (SEC-05, reference_outside_tenant).
+    if (input.from === "patient") await shareFiles(input.attachments, [companyId], ctx);
     const message = await clinicMessageService.create(
         {
             company: companyId,
@@ -70,7 +72,6 @@ export async function postInquiryMessage(
     await inquiry.save({session: ctx.session});
 
     if (input.from === "patient") {
-        await shareFiles(input.attachments, [companyId], ctx);
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_MESSAGE, inquiry, ctx);
     } else {
         await notifyInquiryPatient("clinicMessage", inquiry, {}, ctx);

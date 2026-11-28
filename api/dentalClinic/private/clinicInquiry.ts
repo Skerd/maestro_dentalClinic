@@ -1,4 +1,5 @@
 import {ObjectId} from "mongodb";
+import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {noEditClinicInquiryFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicInquiry/noEditClinicInquiry.form.validator";
 import {createCrudRouter, type CrudCreateParams} from "@coreModule/api/crudRouterFactory";
 import type {CreateClinicInquiryFormType} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicInquiry/clinicInquiry.schema-def";
@@ -54,4 +55,11 @@ export const {router} = createCrudRouter({
         );
     },
     buildUpdateData: () => ({}),
+    /**
+     * A patient's own request (portal or clinic site) is theirs too: it would vanish from their account with no word and
+     * keep their files shared. The clinic declines it instead (DT-29); only leads it entered itself can be deleted.
+     */
+    beforeDelete: async ({languageCode}, inquiry) => {
+        if (inquiry.account) throw apiValidationException("inquiry_patient_request_not_deletable", "", null, languageCode);
+    },
 });

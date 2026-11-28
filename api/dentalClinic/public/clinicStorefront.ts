@@ -61,6 +61,7 @@ import {clinicLocationService} from "@dentalClinicModule/database/schemas/clinic
 import {clinicServiceService} from "@dentalClinicModule/database/schemas/clinicService/clinicService.service";
 import {practitionerService} from "@dentalClinicModule/database/schemas/practitioner/practitioner.service";
 import {clinicReviewService} from "@dentalClinicModule/database/schemas/clinicReview/clinicReview.service";
+import {isReviewEligible} from "@dentalClinicModule/utilities/services/clinicReviews";
 import {notHiddenByPlatform} from "@coreModule/database/plugins/platformHiddenPlugin";
 export const basePath = "/api/dentalClinic/clinicStorefront";
 
@@ -354,7 +355,8 @@ router.post(
         const company = await resolveCompanyByOrigin(origin, languageCode);
         const appointment = await appointmentFromLink(token, company, languageCode);
         const canReview = appointment.status === "completed"
-            && !(await clinicReviewService.exists({company: company._id, appointment: appointment._id, deletedAt: null}));
+            && !(await clinicReviewService.exists({company: company._id, appointment: appointment._id, deletedAt: null}))
+            && await isReviewEligible(company._id, appointment);
         return {data: await publicAppointment(appointment), canReview};
     }),
 );
@@ -370,6 +372,9 @@ router.post(
         const {origin, languageCode, token, session, logger} = params;
         const company = await resolveCompanyByOrigin(origin, languageCode);
         const appointment = await appointmentFromLink(token, company, languageCode, session);
+        if (!(await isReviewEligible(company._id, appointment, session))) {
+            throw apiValidationException("clinic_review_not_eligible", "", null, languageCode);
+        }
         await clinicReviewService.writeForAppointment(
             company._id,
             appointment,

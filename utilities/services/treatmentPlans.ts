@@ -18,13 +18,14 @@ import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicCo
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import type {ClinicCtx} from "./appointmentBooking";
 import {idsOf, inquiryCompanyId, unshareFiles} from "./inquiryIntake";
-import {isOpenInquiry, markResponded} from "./inquiryLifecycle";
+import {isOpenInquiry, markResponded, releaseClinicAccess} from "./inquiryLifecycle";
 import {notifyInquiryPatient, notifyInquiryStaff} from "./inquiryNotify";
 import {findOrCreatePatient, keepMedicalHistory} from "./patientRecords";
 
 import {clinicInquiryService} from "@dentalClinicModule/database/schemas/clinicInquiry/clinicInquiry.service";
 import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
 import {mediaService} from "@coreModule/database/schemas/media/media.service";
+import {companyService} from "@coreModule/database/schemas/company/company.service";
 const DAY = 24 * 3600 * 1000;
 const UTC = "UTC";
 
@@ -235,6 +236,17 @@ async function copyFilesToClinic(inquiryId: ObjectId, companyId: ObjectId, langu
 }
 
 /**
+ * Accepting hands the clinic the patient's contact and files, so a clinic the platform suspended, hid or closed since
+ * the quote was sent cannot be chosen (DT-15).
+ */
+async function assertClinicStillListed(companyId: ObjectId, ctx: ClinicCtx): Promise<void> {
+    const clinic = await companyService.findById(companyId, {session: ctx.session});
+    if (!clinic || !clinic.isActive || clinic.suspendedAt || clinic.hiddenFromPortal === true) {
+        throw apiValidationException("treatment_plan_clinic_unavailable", "", null, ctx.languageCode);
+    }
+}
+
+/**
  * The patient accepts one clinic's quote. Under a lock on every inquiry of their request:
  * this quote is accepted and the clinic's other options rejected; the patient's other clinics
  * are closed (their quotes rejected, their access to the files removed); this clinic gets the
@@ -251,6 +263,7 @@ export async function acceptPlan(
     if (!inquiry) throw apiValidationException("treatment_plan_not_found", "", null, ctx.languageCode);
     if (plan.status !== "sent" || !isOpenInquiry(inquiry)) throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
     if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
+    await assertClinicStillListed(inquiryCompanyId(inquiry), ctx);
 
     // Two acceptances of the same request (at two clinics) write the same documents: one commits.
     const group = inquiry.requestGroup ? {account: input.accountId, requestGroup: inquiry.requestGroup} : {_id: inquiry._id};
@@ -271,8 +284,8 @@ export async function acceptPlan(
         other.closedAt = now;
         other.closeReason = "patient_chose_another_clinic";
         other.timeline.push({event: "lost", at: now, note: "patient_chose_another_clinic"});
+        await releaseClinicAccess(other, ctx);
         await other.save({session: ctx.session});
-        await unshareFiles(idsOf(other.files), inquiryCompanyId(other), ctx);
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_CHOSE_ANOTHER_CLINIC, other, ctx);
     }
 

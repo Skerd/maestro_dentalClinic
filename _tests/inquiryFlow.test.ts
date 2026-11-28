@@ -59,6 +59,10 @@ import ClinicInquiry from "@dentalClinicModule/database/schemas/clinicInquiry/cl
 import ClinicMessage from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage";
 import Patient from "@dentalClinicModule/database/schemas/patient/patient";
 import {asCrossTenant} from "@coreModule/utilities/endpoints/tenantScope";
+import User from "@coreModule/database/schemas/user/user";
+import * as auditLogRoute from "@coreModule/api/auxiliary/private/auditLog";
+import {registerAuditTimelineMasks} from "@coreModule/domain/audit/auditTimelineMasks";
+import {dentalClinicAuditTimelineMasks} from "@dentalClinicModule/domain/audit/inquiryAuditMask";
 
 const platformId = new ObjectId();
 const clinicA = new ObjectId();
@@ -69,7 +73,7 @@ const otherAccountId = new ObjectId();
 /** Fixtures and direct checks span several companies; each route call still runs as its caller's company (D16). */
 const acrossCompanies = <T>(fn: () => PromiseLike<T>): Promise<T> => asCrossTenant("test fixtures span companies", fn);
 // dentalClinic routes run with tenant scoping enforced (D16), as in the dev profiles.
-const app = appFor([inquiryRoute, portalRoute].map((route) => ({...route, module: "dentalClinic"})));
+const app = appFor([...[inquiryRoute, portalRoute].map((route) => ({...route, module: "dentalClinic"})), auditLogRoute]);
 
 let staffA: TestCaller;
 let staffB: TestCaller;
@@ -115,9 +119,13 @@ beforeAll(async () => {
     portal.platformId = platformId.toString();
     portal.listed = [clinicA.toString(), clinicB.toString()];
     const permissions = allPermissionTags([ClinicInquiry, ClinicMessage]);
-    staffA = {userId: new ObjectId().toString(), companyId: clinicA.toString(), isAdmin: true, permissions};
+    staffA = {userId: new ObjectId().toString(), companyId: clinicA.toString(), isAdmin: true, permissions, modules: ["dentalClinic"]};
     staffB = {userId: new ObjectId().toString(), companyId: clinicB.toString(), isAdmin: true, permissions};
     patientCaller = {userId: accountId.toString(), companyId: platformId.toString()};
+    registerAuditTimelineMasks("dentalClinic", dentalClinicAuditTimelineMasks);
+    // The portal account, so a history entry the patient made can name them.
+    await User.collection.deleteMany({_id: accountId});
+    await User.collection.insertOne({_id: accountId, name: "Giulia", surname: "Bianchi", email: "giulia@example.com"});
 }, 120000);
 
 afterAll(async () => {
@@ -151,6 +159,8 @@ describe("a patient's request to several clinics", {timeout: 60000}, () => {
 
         const shared = await Media.findById(opg._id);
         expect(shared!.sharedWithCompanies.map(String).sort()).toEqual([clinicA.toString(), clinicB.toString()].sort());
+        // Clinics see a neutral name, never the patient's own file name (DT-33).
+        expect(shared).toMatchObject({originalName: `image-${opg._id.toString().slice(-6)}.jpg`, fileName: `image-${opg._id.toString().slice(-6)}.jpg`});
         expect(shared!.pendingReference).toBeUndefined();
         expect(mail.sent).toEqual([expect.objectContaining({kind: "requestSent", email: "giulia@example.com"})]);
 
@@ -281,5 +291,57 @@ describe("leads the clinic enters itself", {timeout: 60000}, () => {
         const converted = await asClinic(staffA, "/convert", {_id: created.body._id});
         expect(converted.body.status).toBe("converted");
         expect(await Patient.countDocuments({company: clinicA, lastName: "Rossi"})).toBe(1);
+    }));
+});
+
+describe("what a clinic the patient has not chosen can see (Round 1)", {timeout: 60000}, () => {
+    const historyOf = (caller: TestCaller, id: string) => request(app)
+        .get(`/api/auxiliary/auditLog/document?collectionName=clinicinquiries&documentId=${id}`)
+        .set(callerHeader(caller));
+    const questionnaire = {version: "2026-10", answers: [{question: "diabetes", answer: "no"}], signedName: "Giulia Bianchi", submittedAt: new Date()};
+
+    it("keeps the patient's name and email out of the request's history until they share their contact (DT-01)", () => acrossCompanies(async () => {
+        const {body} = await sendRequest();
+        const atA = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicA});
+        const id = atA!._id.toString();
+
+        const masked = await historyOf(staffA, id);
+        expect(masked.status).toBe(200);
+        const created = masked.body.entries.find((entry: {action: string}) => entry.action === "CREATE");
+        expect(created.actor).toEqual({id: "", displayName: "Patient"});
+        expect(created.changes.map((change: {field: string}) => change.field)).not.toContain("contact");
+        for (const secret of ["Bianchi", "giulia@example.com", accountId.toString()]) expect(JSON.stringify(masked.body)).not.toContain(secret);
+
+        await asPatient("/shareContact", {inquiry: id});
+        const shared = await historyOf(staffA, id);
+        expect(shared.body.entries.at(-1).actor.displayName).toBe("Giulia Bianchi");
+        expect(JSON.stringify(shared.body)).toContain("giulia@example.com");
+    }));
+
+    it("masks the questionnaire's signature like the last name (DT-02)", () => acrossCompanies(async () => {
+        const {body} = await sendRequest();
+        const atA = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicA});
+        atA!.set("medicalHistory", questionnaire);
+        await atA!.save();
+
+        const opened = await asClinic(staffA, "/single", {_id: atA!._id.toString()});
+        expect(opened.body.medicalHistory.signedName).toBe("Giulia B.");
+        await asPatient("/shareContact", {inquiry: atA!._id.toString()});
+        expect((await asClinic(staffA, "/single", {_id: atA!._id.toString()})).body.medicalHistory.signedName).toBe("Giulia Bianchi");
+    }));
+
+    it("gives back the files sent in chat and the medical history when it declines (DT-08, DT-09)", () => acrossCompanies(async () => {
+        const {body} = await sendRequest();
+        const atB = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicB});
+        atB!.set("medicalHistory", questionnaire);
+        await atB!.save();
+        const photo = await upload("smile.jpg");
+        const sent = await asPatient("/message", {inquiry: atB!._id.toString(), body: "A photo of my teeth.", attachments: [photo._id.toString()]});
+        expect(sent.body).toEqual({data: {sent: true}});
+        expect((await Media.findById(photo._id))!.sharedWithCompanies.map(String)).toEqual([clinicB.toString()]);
+
+        expect((await asClinic(staffB, "/decline", {_id: atB!._id.toString()})).body.status).toBe("declined");
+        expect((await Media.findById(photo._id))!.sharedWithCompanies).toEqual([]);
+        expect((await ClinicInquiry.findById(atB!._id))!.medicalHistory).toBeUndefined();
     }));
 });

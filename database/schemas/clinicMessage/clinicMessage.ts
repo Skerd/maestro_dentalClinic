@@ -47,12 +47,14 @@ const ClinicMessageSchema = new Schema<IClinicMessage>(
             permissions: NoWritePermission,
             dynamicTableConfiguration: {refDisplayKey: ["name", "surname"]},
         },
-        body: {type: SchemaTypes.String, required: true, maxlength: CLINIC_MESSAGE_BODY_MAX, immutable: true},
+        // A conversation about the patient's teeth and the files sent in it: health data (SEC-06, DT-14).
+        body: {type: SchemaTypes.String, required: true, maxlength: CLINIC_MESSAGE_BODY_MAX, immutable: true, sensitivity: "health"},
         attachments: {
             type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
             default: [],
             refAllowlist: MediaSimpleSnippet,
             immutable: true,
+            sensitivity: "health",
             dynamicTableConfiguration: {sortable: false, filterable: false, hideColumn: true},
         },
         readAt: {type: SchemaTypes.Date, permissions: NoWritePermission},

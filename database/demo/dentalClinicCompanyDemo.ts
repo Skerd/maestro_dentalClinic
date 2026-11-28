@@ -803,11 +803,11 @@ async function seedPatientRecords(input: {
         {
             company: companyId,
             inquiry: besaInquiry._id,
-            body: "The chip is on a lower molar and it catches when I eat.",
+            from: "patient",
         },
         {
             ...owned,
-            from: "patient",
+            body: "The chip is on a lower molar and it catches when I eat.",
         },
     );
     await ensure(
@@ -815,35 +815,35 @@ async function seedPatientRecords(input: {
         {
             company: companyId,
             inquiry: besaInquiry._id,
+            from: "clinic",
+        },
+        {
+            ...owned,
             body: "We can see you this week and send a short plan after the visit.",
         },
-        {
-            ...owned,
-            from: "clinic",
-        },
     );
     await ensure(
         ClinicMessage,
         {
             company: companyId,
             inquiry: elenaInquiry._id,
-            body: "Could you tell me the cost and how many days I should stay?",
-        },
-        {
-            ...owned,
             from: "patient",
         },
+        {
+            ...owned,
+            body: "Could you tell me the cost and how many days I should stay?",
+        },
     );
     await ensure(
         ClinicMessage,
         {
             company: companyId,
             inquiry: elenaInquiry._id,
-            body: "An implant is usually two visits, a few months apart. We will send a written plan.",
+            from: "clinic",
         },
         {
             ...owned,
-            from: "clinic",
+            body: "An implant is usually two visits, a few months apart. We will send a written plan.",
         },
     );
 

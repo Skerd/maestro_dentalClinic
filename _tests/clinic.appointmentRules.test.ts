@@ -32,6 +32,7 @@ vi.mock("@dentalClinicModule/utilities/emails/sendPatientMail", () => ({
 import {allPermissionTags, appFor, callerHeader, type TestCaller} from "@coreModule/_tests/httpHarness";
 import Company from "@coreModule/database/schemas/company/company";
 import Role from "@coreModule/database/schemas/role/role";
+import User from "@coreModule/database/schemas/user/user";
 import Currency from "@coreModule/database/schemas/currency/currency";
 import {addLocalDays, localDateOf} from "@coreModule/utilities/time/timeWindows";
 import {withTenant} from "@coreModule/utilities/endpoints/tenantScope";
@@ -398,7 +399,19 @@ describe("cancelling and closing", {timeout: 60000}, () => {
         expect((await action("noShow", {_id: second.body._id})).body.status).toBe("no_show");
     }));
 
+    it("ties a staff booking only to an account already in the clinic, never makes a stranger a member (DS-01)", () => asCompany(async () => {
+        const stranger = new ObjectId();
+        await User.collection.insertOne({_id: stranger, username: "stranger@example.com", companies: [], roles: []});
+        const refused = await staffBook({customer: stranger.toString()});
+        expect(refused.body.error_code).toBe("appointment_customer_not_found");
+        expect((await User.collection.findOne({_id: stranger}))!.companies).toEqual([]);
+        expect(await Appointment.countDocuments({})).toBe(0);
+    }));
+
     it("lets a signed-in patient cancel their own appointment and nobody else's", () => asCompany(async () => {
+        // A customer of the clinic already: staff can only book for its members.
+        await User.collection.deleteMany({_id: new ObjectId(patientCaller.userId)});
+        await User.collection.insertOne({_id: new ObjectId(patientCaller.userId), username: "patient@example.com", companies: [companyId], roles: [{_id: new ObjectId(), company: companyId, roles: [], active: "active"}]});
         const own = await staffBook({customer: patientCaller.userId});
         const cancel = (caller: TestCaller) => request(app).post("/api/dentalClinic/myAppointment/cancel").set(callerHeader(caller)).send({_id: own.body._id});
 

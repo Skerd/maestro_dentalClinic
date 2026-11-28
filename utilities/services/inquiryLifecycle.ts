@@ -21,6 +21,7 @@ import {findOrCreatePatient, keepMedicalHistory} from "./patientRecords";
 import type {IMedicalHistory} from "@dentalClinicModule/database/schemas/shared/medicalHistory";
 
 import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
+import {clinicMessageService} from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage.service";
 import {userService} from "@coreModule/database/schemas/user/user.service";
 type Actor = {userId?: string | ObjectId; now?: Date};
 
@@ -85,8 +86,21 @@ export async function requestInquiryInfo(
 }
 
 /**
+ * What a clinic gives back when the request ends there without it (declined, lost, withdrawn): its access to the
+ * patient's files, those attached to the request and those sent in its messages, and the medical history, which only
+ * the clinic that treats the patient keeps (DT-08, DT-09). The inquiry is saved by the caller.
+ */
+export async function releaseClinicAccess(inquiry: IClinicInquiry, ctx: ClinicCtx): Promise<void> {
+    const companyId = inquiryCompanyId(inquiry);
+    const messages = await clinicMessageService.find({company: companyId, inquiry: inquiry._id, from: "patient", deletedAt: null}, {session: ctx.session});
+    const sentInChat = messages.flatMap((message) => idsOf(message.attachments));
+    await unshareFiles([...idsOf(inquiry.files), ...sentInChat], companyId, ctx);
+    inquiry.set("medicalHistory", undefined);
+}
+
+/**
  * Ends the inquiry at this clinic: `declined` when the clinic will not treat, `lost` when the
- * patient went elsewhere. The clinic loses access to the patient's files.
+ * patient went elsewhere. The clinic loses access to the patient's files and medical history.
  */
 export async function closeInquiry(
     inquiry: IClinicInquiry,
@@ -100,8 +114,8 @@ export async function closeInquiry(
     inquiry.status = input.outcome;
     inquiry.closedAt = at;
     inquiry.closeReason = reason;
+    await releaseClinicAccess(inquiry, ctx);
     await inquiry.save({session: ctx.session});
-    await unshareFiles(idsOf(inquiry.files), inquiryCompanyId(inquiry), ctx);
     if (input.outcome === "declined") await notifyInquiryPatient("declined", inquiry, {note: reason}, ctx);
 }
 
@@ -110,8 +124,8 @@ export async function withdrawInquiry(inquiry: IClinicInquiry, actor: Actor, ctx
     assertStatus(inquiry, INQUIRY_OPEN_STATUSES, ctx.languageCode);
     inquiry.status = "withdrawn";
     inquiry.closedAt = record(inquiry, "withdrawn", actor);
+    await releaseClinicAccess(inquiry, ctx);
     await inquiry.save({session: ctx.session});
-    await unshareFiles(idsOf(inquiry.files), inquiryCompanyId(inquiry), ctx);
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_WITHDRAWN, inquiry, ctx);
 }
 

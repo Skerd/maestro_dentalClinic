@@ -67,7 +67,9 @@ async function tagsOf(definition: DefaultRoleDefinition): Promise<string[]> {
     const permissions = await RolePermission.find({_id: {$in: ids}}).select("tag").lean();
     return permissions.map((permission) => permission.tag);
 }
-const isHealthTag = (tag: string) => /^patients\[.*:medicalHistory/.test(tag) || /^clinicinquiries\[.*:(medicalHistory|files)/.test(tag);
+const isHealthTag = (tag: string) => /^patients\[.*:medicalHistory/.test(tag)
+    || /^clinicinquiries\[.*:(medicalHistory|files|description)/.test(tag)
+    || /^clinicmessages\[.*:(body|attachments)/.test(tag);
 
 let receptionist: TestCaller;
 let dentist: TestCaller;
@@ -114,9 +116,10 @@ beforeEach(() => asClinic(async () => {
 }));
 
 describe("which fields are health data (D56)", () => {
-    it("tags the medical history in folders and requests, and a request's X-rays and photos", () => {
+    it("tags the medical history in folders and requests, a request's X-rays, photos and description, and the chat", () => {
         expect([...sensitivePaths(Patient.schema)]).toEqual([["medicalHistory", "health"]]);
-        expect([...sensitivePaths(ClinicInquiry.schema)].sort()).toEqual([["files", "health"], ["medicalHistory", "health"]]);
+        expect([...sensitivePaths(ClinicInquiry.schema)].sort()).toEqual([["description", "health"], ["files", "health"], ["medicalHistory", "health"]]);
+        expect([...sensitivePaths(ClinicMessage.schema)].sort()).toEqual([["attachments", "health"], ["body", "health"]]);
     });
 
     it("keeps them out of every snippet, so no list, notification or other module carries them", () => {

@@ -147,7 +147,15 @@ const ClinicInquirySchema = new Schema<IClinicInquiry>(
         },
         contactShared: {type: SchemaTypes.Boolean, default: false, permissions: NoWritePermission},
         treatmentsWanted: {type: [{type: SchemaTypes.String, enum: TREATMENT_CATEGORIES}], default: [], immutable: true, permissions: NoWritePermission},
-        description: {type: SchemaTypes.String, maxlength: INQUIRY_DESCRIPTION_MAX, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, filterable: false}},
+        // What the patient says about their teeth and health: health data (SEC-06, DT-14).
+        description: {
+            type: SchemaTypes.String,
+            maxlength: INQUIRY_DESCRIPTION_MAX,
+            immutable: true,
+            sensitivity: "health",
+            permissions: NoWritePermission,
+            dynamicTableConfiguration: {hideColumn: true, filterable: false, sortable: false},
+        },
         travelFrom: {type: SchemaTypes.String, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         travelTo: {type: SchemaTypes.String, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         budget: {type: SchemaTypes.Number, min: 0, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},

@@ -1,3 +1,4 @@
+import type {IMedia} from "@coreModule/database/schemas/media/media";
 import * as crypto from "crypto";
 import {ObjectId} from "mongodb";
 import type {ClientSession} from "mongoose";
@@ -65,12 +66,26 @@ export async function claimPatientUploads(
         createdBy: owner.accountId,
         company: owner.platformCompanyId,
         deletedAt: null,
-    }, {session: ctx.session}, undefined, "_id");
+    }, {session: ctx.session}, undefined, "_id mimeType extension");
     if (files.length !== ids.length) {
         throw apiValidationException("inquiry_file_not_found", "", null, ctx.languageCode);
     }
-    await mediaService.updateMany({_id: {$in: ids}}, {$unset: {pendingReference: ""}}, {session: ctx.session});
+    for (const file of files) {
+        const name = neutralFileName(file);
+        await mediaService.updateOne({_id: file._id}, {$set: {originalName: name, fileName: name}, $unset: {pendingReference: ""}}, {session: ctx.session});
+    }
     return ids;
+}
+
+/**
+ * The name clinics see for a patient's file. A name like "Rossi_OPG.jpg" would tell every clinic who the patient is
+ * before they choose one (DT-33), so it becomes "image-4f3a2b.jpg" or "document-4f3a2b.pdf": its kind and the end of
+ * its id, with its own extension.
+ */
+function neutralFileName(file: Pick<IMedia, "_id" | "mimeType" | "extension">): string {
+    const kind = file.mimeType?.startsWith("image/") ? "image" : "document";
+    const extension = file.extension ? `.${file.extension.replace(/^\./, "")}` : "";
+    return `${kind}-${String(file._id).slice(-6)}${extension}`;
 }
 
 /** Lets these clinics' staff open the files through the private media route. */

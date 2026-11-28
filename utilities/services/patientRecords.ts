@@ -142,6 +142,18 @@ export async function ensurePatientMembership(companyId: ObjectId, accountId: Ob
         }, {session: ctx.session});
 }
 
+/**
+ * The account staff tie a booking to: only someone already in the clinic (the form lists its members). A staff booking
+ * never makes a stranger's portal account a member of the clinic (DS-01).
+ */
+export async function loadClinicCustomerOrThrow(companyId: ObjectId, userId: string, ctx: ClinicCtx): Promise<ObjectId> {
+    const accountId = ObjectId.isValid(userId) ? new ObjectId(userId) : undefined;
+    if (!accountId || !(await userService.exists({_id: accountId, "roles.company": companyId}, {session: ctx.session}))) {
+        throw apiValidationException("appointment_customer_not_found", "", null, ctx.languageCode);
+    }
+    return accountId;
+}
+
 /** A folder picked by staff: it must be this clinic's and not deleted. */
 export async function loadPatientOrThrow(companyId: ObjectId, patientId: string, ctx: ClinicCtx): Promise<IPatient> {
     if (!ObjectId.isValid(patientId)) throw apiValidationException("patient_not_found", "", null, ctx.languageCode);

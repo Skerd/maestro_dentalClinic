@@ -21,6 +21,7 @@ import type {SelfServeBusinessType} from "@coreModule/domain/company/selfServeBu
 import type {AccountVerifiedHook} from "@coreModule/utilities/modules/moduleCompanyDefaults";
 import {claimGuestAppointments} from "@dentalClinicModule/workflows/guestAppointmentClaim";
 import {dentalClinicReportables} from "@dentalClinicModule/domain/reports/dentalClinicReportables";
+import {dentalClinicAuditTimelineMasks} from "@dentalClinicModule/domain/audit/inquiryAuditMask";
 
 export const dentalClinicModels: Model<any>[] = [
     ClinicConfig,
@@ -86,4 +87,5 @@ export const moduleBootstrap = {
     selfServeBusinessTypes,
     onAccountVerified,
     reportables: dentalClinicReportables,
+    auditTimelineMasks: dentalClinicAuditTimelineMasks,
 };
