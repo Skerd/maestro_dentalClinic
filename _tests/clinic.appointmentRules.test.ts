@@ -41,6 +41,11 @@ import * as clinicDayRoute from "@dentalClinicModule/api/dentalClinic/private/cl
 import * as myAppointmentRoute from "@dentalClinicModule/api/dentalClinic/private/myAppointment";
 import * as scheduleExceptionRoute from "@dentalClinicModule/api/dentalClinic/private/scheduleException";
 import * as storefrontRoute from "@dentalClinicModule/api/dentalClinic/public/clinicStorefront";
+import * as locationRoute from "@dentalClinicModule/api/dentalClinic/private/clinicLocation";
+import * as serviceRoute from "@dentalClinicModule/api/dentalClinic/private/clinicService";
+import * as practitionerRoute from "@dentalClinicModule/api/dentalClinic/private/practitioner";
+import * as configRoute from "@dentalClinicModule/api/dentalClinic/private/clinicConfig";
+import {runPendingAppointmentFollowUp} from "@dentalClinicModule/utilities/cronJobs/pendingAppointmentJob";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import ClinicLocation from "@dentalClinicModule/database/schemas/clinicLocation/clinicLocation";
 import ClinicService from "@dentalClinicModule/database/schemas/clinicService/clinicService";
@@ -53,7 +58,7 @@ const companyId = new ObjectId();
 const otherCompanyId = new ObjectId();
 /** The tests act on this company's data, as its requests and jobs do (D16). */
 const asCompany = <T>(fn: () => PromiseLike<T>): Promise<T> => withTenant(companyId, fn);
-const app = appFor([appointmentRoute, clinicDayRoute, myAppointmentRoute, scheduleExceptionRoute, storefrontRoute].map((route) => ({...route, module: "dentalClinic"})));
+const app = appFor([appointmentRoute, clinicDayRoute, myAppointmentRoute, scheduleExceptionRoute, storefrontRoute, locationRoute, serviceRoute, practitionerRoute, configRoute].map((route) => ({...route, module: "dentalClinic"})));
 
 const ZURICH = "Europe/Zurich";
 const HOUR = 3600 * 1000;
@@ -112,7 +117,7 @@ async function instantOf(date: string, time: string): Promise<string> {
 beforeAll(async () => {
     await connectTestDatabase();
     await Promise.all([Appointment, Practitioner, ClinicConfig, Patient, ScheduleException].map((model) => model.init()));
-    const permissions = allPermissionTags([Appointment, ScheduleException]);
+    const permissions = allPermissionTags([Appointment, ScheduleException, ClinicLocation, ClinicService, Practitioner, ClinicConfig]);
     admin = {userId: new ObjectId().toString(), companyId: companyId.toString(), isAdmin: true, permissions};
     outsider = {...admin, companyId: otherCompanyId.toString()};
     // A signed-in patient: the signup role has no collection permission, only their own appointments.
@@ -422,5 +427,73 @@ describe("cancelling and closing", {timeout: 60000}, () => {
         const cancelled = await cancel(patientCaller);
         expect(cancelled.body.data.status).toBe("cancelled");
         expect(await Appointment.findById(own.body._id)).toMatchObject({cancelledBy: "patient", status: "cancelled"});
+    }));
+});
+
+describe("changes that would strand bookings still to come (dental Round 2)", {timeout: 60000}, () => {
+    const remove = (id: string) => request(app).delete("/api/dentalClinic/appointment").set(callerHeader(admin)).send({_id: id});
+    const post = (path: string, body: Record<string, unknown>) => request(app).post(path).set(callerHeader(admin)).send(body);
+    const patch = (path: string, body: Record<string, unknown>) => request(app).patch(path).set(callerHeader(admin)).send(body);
+
+    it("refuses deleting an appointment still to come; it is cancelled instead (DS-10)", () => asCompany(async () => {
+        const booked = await staffBook();
+        expect((await remove(booked.body._id)).body.error_code).toBe("appointment_cancel_before_delete");
+        await action("cancel", {_id: booked.body._id});
+        expect((await remove(booked.body._id)).status).toBe(200);
+    }));
+
+    it("refuses switching a location or treatment off, or taking one away from a dentist, while bookings are to come (DS-35, DS-36)", () => asCompany(async () => {
+        await staffBook();
+        expect((await post("/api/dentalClinic/clinicLocation/deactivate", {_id: locationId})).body.error_code).toBe("clinic_location_has_future_appointments");
+        expect((await post("/api/dentalClinic/clinicService/deactivate", {_id: serviceId})).body.error_code).toBe("clinic_service_has_future_appointments");
+        const ana = await Practitioner.findById(anaId);
+        const removed = await patch("/api/dentalClinic/practitioner", {_id: anaId, displayName: ana!.displayName, role: ana!.role, services: []});
+        expect(removed.body.error_code).toBe("practitioner_removed_has_future_appointments");
+        expect((await ClinicLocation.findById(locationId))!.isActive).toBe(true);
+    }));
+
+    it("refuses a closure day the location has bookings on (DS-37)", () => asCompany(async () => {
+        await staffBook();
+        const location = await ClinicLocation.findById(locationId);
+        const edit = (closures: {date: string; reason?: string}[]) =>
+            patch("/api/dentalClinic/clinicLocation", {_id: locationId, name: location!.name, timezone: location!.timezone, closures});
+        expect((await edit([{date: DATE, reason: "Staff training"}])).body.error_code).toBe("clinic_location_closure_has_appointments");
+        const free = await edit([{date: addLocalDays(DATE, 1)}]);
+        expect(free.body.error_code).toBeUndefined();
+    }));
+
+    it("reminds staff once of an unconfirmed request, then cancels it before its time so the patient does not come (DS-18)", () => asCompany(async () => {
+        const booked = await staffBook();
+        const id = new ObjectId(booked.body._id);
+        await Appointment.collection.updateOne({_id: id}, {$set: {status: "pending", createdAt: new Date(Date.now() - 3 * HOUR)}});
+        await runPendingAppointmentFollowUp(companyId);
+        await runPendingAppointmentFollowUp(companyId);
+        const reminded = await Appointment.findById(id);
+        expect(reminded!.status).toBe("pending");
+        expect(reminded!.timeline.filter((entry) => entry.event === "confirmation_reminded")).toHaveLength(1);
+
+        await Appointment.collection.updateOne({_id: id}, {$set: {startAt: new Date(Date.now() + HOUR), endAt: new Date(Date.now() + 2 * HOUR)}});
+        await runPendingAppointmentFollowUp(companyId);
+        expect((await Appointment.findById(id))!.status).toBe("cancelled");
+    }));
+});
+
+describe("estimate requests need a way to pay the deposit (dental Round 2)", {timeout: 60000}, () => {
+    it("switches requests on only once the clinic has a bank account, and lets a clinic already taking them keep saving (LV-14)", () => asCompany(async () => {
+        const config = await ClinicConfig.findOne({company: companyId});
+        // The settings form sends its required fields with every save.
+        const required = ["slotIntervalMinutes", "minNoticeHours", "maxAdvanceDays", "cancellationDeadlineHours", "rescheduleDeadlineHours",
+            "noShowGraceMinutes", "reminderHoursBefore", "retentionMonths", "responseTargetHours", "quoteValidityDays"] as const;
+        const form = {_id: config!._id.toString(), currency: String(config!.currency), ...Object.fromEntries(required.map((field) => [field, config![field]]))};
+        const turnOn = () => request(app).patch("/api/dentalClinic/clinicConfig").set(callerHeader(admin)).send({...form, inquiriesEnabled: true});
+        try {
+            expect((await turnOn()).body.error_code).toBe("clinic_setup_missing_bank_account");
+            await Company.collection.updateOne({_id: companyId}, {$set: {bankAccount: {holder: "Smile Clinic", iban: "CH9300762011623852957"}}});
+            expect((await turnOn()).body.inquiriesEnabled).toBe(true);
+            await Company.collection.updateOne({_id: companyId}, {$unset: {bankAccount: 1}});
+            expect((await turnOn()).body.error_code).toBeUndefined();
+        } finally {
+            await Company.collection.updateOne({_id: companyId}, {$unset: {bankAccount: 1}});
+        }
     }));
 });

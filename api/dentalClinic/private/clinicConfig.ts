@@ -18,6 +18,7 @@ import {clinicLocationService} from "@dentalClinicModule/database/schemas/clinic
 import {clinicServiceService} from "@dentalClinicModule/database/schemas/clinicService/clinicService.service";
 import {practitionerService} from "@dentalClinicModule/database/schemas/practitioner/practitioner.service";
 import {notHiddenByPlatform} from "@coreModule/database/plugins/platformHiddenPlugin";
+import {companyService} from "@coreModule/database/schemas/company/company.service";
 /**
  * Public booking only goes live once a patient could actually complete one: a
  * location, a service offered online, and someone bookable with working hours
@@ -38,6 +39,16 @@ async function assertReadyForPublicBooking(companyId: ObjectId, session: ClientS
         locations: {$in: locations.map((location) => location._id)},
     }, {session: session});
     if (!practitioner) throw apiValidationException("clinic_setup_missing_practitioner", "", null, languageCode);
+}
+
+/**
+ * Estimate requests come from patients abroad, who pay the deposit by bank transfer while cards are off (D190): a
+ * clinic switches them on only with its bank account on the company page, or patients are told to pay on arrival
+ * (LV-14). Checked when switching on, so a clinic already taking requests can still save its settings.
+ */
+async function assertReadyForInquiries(companyId: ObjectId, session: ClientSession, languageCode: string): Promise<void> {
+    const company = await companyService.findById(companyId, {session}, undefined, "bankAccount");
+    if (!company?.bankAccount?.iban) throw apiValidationException("clinic_setup_missing_bank_account", "", null, languageCode);
 }
 
 const galleryUpload = mediaUploadMW({
@@ -67,6 +78,10 @@ export const {router} = createCrudRouter({
     buildUpdateData: async (params: any, writeFields) => {
         if (params.publicBookingEnabled === true && writeFields.publicBookingEnabled) {
             await assertReadyForPublicBooking(params.company._id, params.session, params.languageCode);
+        }
+        if (params.inquiriesEnabled === true && writeFields.inquiriesEnabled) {
+            const current = await clinicConfigService.findOne({company: params.company._id, deletedAt: null}, {session: params.session}, undefined, "inquiriesEnabled");
+            if (!current?.inquiriesEnabled) await assertReadyForInquiries(params.company._id, params.session, params.languageCode);
         }
         return buildUpdateDataFromSchemaDef(ClinicConfigSchemaDef)(params, writeFields);
     },

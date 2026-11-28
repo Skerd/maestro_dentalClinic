@@ -125,6 +125,8 @@ export async function loadPlanInquiry(companyId: ObjectId, inquiryId: string, ct
 export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCtx): Promise<void> {
     if (plan.status !== "draft") throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
     const now = actor.now ?? new Date();
+    // A quote sent already out of date would show Accept until the night's expiry run (DT-21).
+    if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_valid_until_past", "", null, ctx.languageCode);
     const companyId = nestedEntityToRef(plan.company);
     let inquiry: IClinicInquiry | null = null;
     const inquiryId = nestedEntityToRef(plan.inquiry);
@@ -146,7 +148,7 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
 
     const replaced = nestedEntityToRef(plan.supersedes);
     if (replaced) {
-        await treatmentPlanService.updateOne({_id: replaced, company: companyId, status: "sent"}, {$set: {status: "superseded"}, $push: {timeline: {event: "superseded", at: now, by: byOf(actor.userId)}}}, {session: ctx.session});
+        await treatmentPlanService.updateOne({_id: replaced, company: companyId, status: {$in: ["sent", "expired"]}}, {$set: {status: "superseded"}, $push: {timeline: {event: "superseded", at: now, by: byOf(actor.userId)}}}, {session: ctx.session});
     }
 
     if (inquiry) {
@@ -159,9 +161,12 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
     }
 }
 
-/** A new draft copied from a sent quote; sending it replaces the original. */
+/**
+ * A new draft copied from a sent or expired quote; sending it replaces the original. An expired quote is renewed this
+ * way instead of being written again (DT-05); its old "valid until" is dropped so the clinic's default applies.
+ */
 export async function revisePlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCtx): Promise<ITreatmentPlan> {
-    if (plan.status !== "sent") throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
+    if (plan.status !== "sent" && plan.status !== "expired") throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
     const now = actor.now ?? new Date();
     return treatmentPlanService.create(
         {
@@ -236,6 +241,32 @@ async function copyFilesToClinic(inquiryId: ObjectId, companyId: ObjectId, langu
 }
 
 /**
+ * A quote of the clinic the patient already chose (the request is converted): the revised plan after the exam, or any
+ * quote sent after an early conversion (DT-03). Only this clinic's request is involved: its other open options are
+ * rejected, nothing else closes, the patient's folder is the one the conversion opened.
+ */
+async function acceptAtChosenClinic(
+    plan: ITreatmentPlan,
+    inquiry: IClinicInquiry,
+    acceptance: {name: string; at: Date; ip?: string; userAgent?: string; userId: ObjectId | string; channel?: TreatmentPlanAcceptanceChannel},
+    ctx: ClinicCtx,
+): Promise<void> {
+    const {at, userId, channel, ...signed} = acceptance;
+    plan.status = "accepted";
+    const patientId = nestedEntityToRef(plan.patient) ?? nestedEntityToRef(inquiry.patient);
+    if (patientId) plan.set("patient", patientId);
+    plan.acceptance = {...signed, at, contentHash: planContentHash(plan), ...(channel ? {acceptedBy: new ObjectId(String(userId)), channel} : {})};
+    record(plan, "accepted", {userId, now: at});
+    await plan.save({session: ctx.session});
+    await treatmentPlanService.updateMany(
+        {inquiry: inquiry._id, _id: {$ne: plan._id}, status: {$in: ["sent", "draft"]}},
+        {$set: {status: "rejected"}, $push: {timeline: {event: "rejected", at, note: plan.number}}},
+        {session: ctx.session},
+    );
+    await notifyInquiryStaff(NotificationEventCodes.PLAN_ACCEPTED, inquiry, ctx);
+}
+
+/**
  * Accepting hands the clinic the patient's contact and files, so a clinic the platform suspended, hid or closed since
  * the quote was sent cannot be chosen (DT-15).
  */
@@ -261,9 +292,16 @@ export async function acceptPlan(
     const inquiryId = nestedEntityToRef(plan.inquiry);
     const inquiry = inquiryId ? await clinicInquiryService.findOne({_id: inquiryId, account: input.accountId, deletedAt: null}, {session: ctx.session}) : null;
     if (!inquiry) throw apiValidationException("treatment_plan_not_found", "", null, ctx.languageCode);
-    if (plan.status !== "sent" || !isOpenInquiry(inquiry)) throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
+    if (plan.status !== "sent" || (!isOpenInquiry(inquiry) && inquiry.status !== "converted")) {
+        throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
+    }
     if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
     await assertClinicStillListed(inquiryCompanyId(inquiry), ctx);
+    if (inquiry.status === "converted") {
+        await acceptAtChosenClinic(plan, inquiry, {name: input.signedName.trim(), at: now, ip: input.ip, userAgent: input.userAgent, userId: input.accountId}, ctx);
+        await notifyInquiryPatient("planAccepted", inquiry, {}, ctx);
+        return inquiry;
+    }
 
     // Two acceptances of the same request (at two clinics) write the same documents: one commits.
     const group = inquiry.requestGroup ? {account: input.accountId, requestGroup: inquiry.requestGroup} : {_id: inquiry._id};
@@ -348,7 +386,14 @@ export async function acceptPlanAtClinic(
     const companyId = nestedEntityToRef(plan.company);
     const inquiryId = nestedEntityToRef(plan.inquiry);
     const inquiry = inquiryId ? await clinicInquiryService.findOne({_id: inquiryId, company: companyId, deletedAt: null}, {session: ctx.session}) : null;
-    if (inquiry?.requestGroup) throw apiValidationException("treatment_plan_patient_accepts_online", "", null, ctx.languageCode);
+    // Choosing among several clinics is the patient's; once they chose this one, staff may record a yes for it too.
+    if (inquiry?.requestGroup && inquiry.status !== "converted") throw apiValidationException("treatment_plan_patient_accepts_online", "", null, ctx.languageCode);
+    if (inquiry?.status === "converted") {
+        const folder = await patientService.findOne({_id: nestedEntityToRef(plan.patient) ?? nestedEntityToRef(inquiry.patient), company: companyId}, {session: ctx.session});
+        const name = folder ? `${folder.firstName} ${folder.lastName}`.trim() : `${inquiry.contact.firstName} ${inquiry.contact.lastName ?? ""}`.trim();
+        await acceptAtChosenClinic(plan, inquiry, {name, at: now, userId: input.userId, channel: input.channel}, ctx);
+        return;
+    }
 
     let patientId = nestedEntityToRef(plan.patient) ?? nestedEntityToRef(inquiry?.patient);
     if (!patientId && inquiry && companyId) {
@@ -390,6 +435,32 @@ export async function acceptPlanAtClinic(
         }
         await notifyInquiryStaff(NotificationEventCodes.PLAN_ACCEPTED, inquiry, ctx);
     }
+}
+
+/** How many days before a quote's last day its patient is reminded (DT-05). */
+const EXPIRY_REMINDER_DAYS = 3;
+
+/**
+ * Reminds patients once of a quote whose last day is near (DT-05), by email with the link to accept it or ask for a
+ * new one. Only quotes answering a request from the patient's account, still open or with this clinic chosen: a quote
+ * given in person has no case on the portal. The reminder is claimed on the quote first, so two runs send it once.
+ */
+export async function remindExpiringPlans(companyId: ObjectId, languageCode: string, now: Date = new Date()): Promise<number> {
+    const soon = {$gte: localDateOf(now, UTC), $lte: localDateOf(new Date(now.getTime() + EXPIRY_REMINDER_DAYS * DAY), UTC)};
+    const plans = await treatmentPlanService.find({company: companyId, status: "sent", deletedAt: null, inquiry: {$ne: null}, validUntil: soon, "timeline.event": {$ne: "expiry_reminded"}});
+    let reminded = 0;
+    for (const plan of plans) {
+        const inquiry = await clinicInquiryService.findOne({_id: nestedEntityToRef(plan.inquiry), company: companyId, deletedAt: null});
+        if (!inquiry?.requestGroup || (!isOpenInquiry(inquiry) && inquiry.status !== "converted")) continue;
+        const claimed = await treatmentPlanService.updateOne(
+            {_id: plan._id, "timeline.event": {$ne: "expiry_reminded"}},
+            {$push: {timeline: {event: "expiry_reminded", at: now, note: plan.validUntil}}},
+        );
+        if (!claimed.modifiedCount) continue;
+        await notifyInquiryPatient("quoteExpiring", inquiry, {}, {languageCode});
+        reminded += 1;
+    }
+    return reminded;
 }
 
 /** Sent quotes past their last day can no longer be accepted. */

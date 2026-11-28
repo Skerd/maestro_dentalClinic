@@ -11,6 +11,7 @@ import {clinicLocationService} from "@dentalClinicModule/database/schemas/clinic
 import {clinicLocationToDTO, clinicLocationsToDTO} from "@dentalClinicModule/utilities/mappers/clinicLocation/clinicLocationMapper.dto";
 import {clinicLocationsToSelect} from "@dentalClinicModule/utilities/mappers/clinicLocation/clinicLocationMapper.select";
 import {ClinicLocationActions} from "@dentalClinicModule/database/schemas/clinicLocation/clinicLocation.actions";
+import {assertClosuresFree, assertNoUpcomingAppointments} from "@dentalClinicModule/utilities/services/upcomingAppointments";
 
 /** The Zod contract can't compare fields, so the timezone name and each hours row are checked here. */
 function assertValidSchedule(data: {timezone?: string; openingHours?: {startTime: string; endTime: string}[]}, languageCode: string): void {
@@ -46,6 +47,14 @@ export const {router} = createCrudRouter({
     buildUpdateData: (params: any, writeFields) => {
         assertValidSchedule(params, params.languageCode);
         return buildUpdateDataFromSchemaDef(ClinicLocationSchemaDef)(params, writeFields);
+    },
+    // Switching it off or closing a booked day would strand patients still to come (DS-35, DS-37).
+    afterUpdate: async (params: any, existing) => {
+        const ctx = {companyId: params.company._id, session: params.session, languageCode: params.languageCode};
+        if (params.isActive === false && existing.isActive) {
+            await assertNoUpcomingAppointments({location: existing._id}, "clinic_location_has_future_appointments", ctx);
+        }
+        if (params.closures !== undefined) await assertClosuresFree(existing, params.closures, ctx);
     },
     overrideRestoreHandler: restoreUnlessKeyTaken({
         model: ClinicLocation,

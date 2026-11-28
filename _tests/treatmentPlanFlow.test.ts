@@ -84,7 +84,7 @@ import ClinicInquiry from "@dentalClinicModule/database/schemas/clinicInquiry/cl
 import ClinicMessage from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage";
 import Patient from "@dentalClinicModule/database/schemas/patient/patient";
 import TreatmentPlan from "@dentalClinicModule/database/schemas/treatmentPlan/treatmentPlan";
-import {expirePlans, planTotals} from "@dentalClinicModule/utilities/services/treatmentPlans";
+import {expirePlans, planTotals, remindExpiringPlans} from "@dentalClinicModule/utilities/services/treatmentPlans";
 import {generateTreatmentPlanPdf} from "@dentalClinicModule/utilities/pdf/treatmentPlanPdf";
 import {treatmentPlanToDTO} from "@dentalClinicModule/utilities/mappers/treatmentPlan/treatmentPlanMapper.dto";
 import {asCrossTenant} from "@coreModule/utilities/endpoints/tenantScope";
@@ -353,7 +353,8 @@ describe("the patient accepting a quote", {timeout: 60000}, () => {
 
     it("refuses an expired quote", () => acrossCompanies(async () => {
         const {atA} = await requestToBoth();
-        const id = await sentPlan(staffA, atA, {validUntil: "2020-01-01"});
+        const id = await sentPlan(staffA, atA);
+        await TreatmentPlan.updateOne({_id: new ObjectId(id)}, {$set: {validUntil: "2020-01-01"}});
         expect(await expirePlans(clinicA)).toBe(1);
         expect((await TreatmentPlan.findById(id))!.status).toBe("expired");
         expect((await asPatient("/acceptPlan", {plan: id, signedName: "Giulia Bianchi", acceptTerms: true})).body.error_code).toBe("treatment_plan_invalid_status");
@@ -582,5 +583,89 @@ describe("the quote document", () => {
         const pdf = await generateTreatmentPlanPdf({plan: treatmentPlanToDTO(doc), clinicName: "Smile Tirana", patientName: "Giulia Bianchi", languageCode: "it-IT"});
         expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
         expect(pdf.length).toBeGreaterThan(1000);
+    }));
+});
+
+describe("no dead ends for the patient (dental Round 2)", {timeout: 60000}, () => {
+    const tomorrow = () => new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+    it("accepts the chosen clinic's later quote on a converted request, from the patient or recorded by staff (DT-03)", () => acrossCompanies(async () => {
+        const {atA, atB} = await requestToBoth();
+        const first = await sentPlan(staffA, atA);
+        expect((await asPatient("/acceptPlan", {plan: first, signedName: "Giulia Bianchi", acceptTerms: true})).status).toBe(200);
+        expect((await ClinicInquiry.findById(atA))!.status).toBe("converted");
+
+        // The plan revised after the exam on arrival.
+        const revised = await sentPlan(staffA, atA, {optionLabel: "After the exam"});
+        const accepted = await asPatient("/acceptPlan", {plan: revised, signedName: "Giulia Bianchi", acceptTerms: true});
+        expect(accepted.status).toBe(200);
+        expect((await TreatmentPlan.findById(revised))!.status).toBe("accepted");
+        expect((await ClinicInquiry.findById(atB))!.status).toBe("lost");
+
+        const recorded = await sentPlan(staffA, atA, {optionLabel: "Extra hygiene"});
+        const byStaff = await asStaff(staffA, "post", "/acceptForPatient", {_id: recorded, channel: "in_person"});
+        expect(byStaff.body.status).toBe("accepted");
+    }));
+
+    it("ends a clinic's open quotes when it declines, so the patient is never offered an Accept that fails (DT-04)", () => acrossCompanies(async () => {
+        const {atB} = await requestToBoth();
+        const quote = await sentPlan(staffB, atB);
+        expect((await request(app).post("/api/dentalClinic/clinicInquiry/decline").set(callerHeader(staffB)).send({_id: atB})).body.status).toBe("declined");
+        expect((await TreatmentPlan.findById(quote))!.status).toBe("rejected");
+    }));
+
+    it("refuses sending a quote whose last day has passed (DT-21)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const created = await asStaff(staffA, "put", "", plan(atA, {validUntil: "2020-01-01"}));
+        expect((await asStaff(staffA, "post", "/send", {_id: created.body._id})).body.error_code).toBe("treatment_plan_valid_until_past");
+    }));
+
+    it("reminds the patient once before a quote ends, and renews an expired one by revising it (DT-05)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const quote = await sentPlan(staffA, atA);
+        await TreatmentPlan.updateOne({_id: new ObjectId(quote)}, {$set: {validUntil: tomorrow()}});
+        mail.sent = [];
+        expect(await remindExpiringPlans(clinicA, "en-US")).toBe(1);
+        expect(await remindExpiringPlans(clinicA, "en-US")).toBe(0);
+        expect(mail.sent.filter((message) => message.kind === "quoteExpiring")).toHaveLength(1);
+
+        await TreatmentPlan.updateOne({_id: new ObjectId(quote)}, {$set: {validUntil: "2020-01-01"}});
+        await expirePlans(clinicA);
+        const renewed = await asStaff(staffA, "post", "/revise", {_id: quote});
+        expect(renewed.body).toMatchObject({status: "draft", version: 2});
+        expect((await asStaff(staffA, "post", "/send", {_id: renewed.body._id})).body.status).toBe("sent");
+        expect((await TreatmentPlan.findById(quote))!.status).toBe("superseded");
+    }));
+
+    it("tells the patient when the clinic moves or cancels a stay, not when nothing that matters changed (DT-13)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const id = await sentPlan(staffA, atA);
+        await asPatient("/acceptPlan", {plan: id, signedName: "Giulia Bianchi", acceptTerms: true});
+        const folder = await Patient.findOne({company: clinicA});
+        const stay = {patient: folder!._id.toString(), plan: id, phase: 1, status: "planned", arrivalAt: "2027-01-10T10:00:00.000Z", departureAt: "2027-01-15T16:00:00.000Z", transfer: true};
+        const created = await request(app).put("/api/dentalClinic/patientTrip").set(callerHeader(staffA)).send(stay);
+        const edit = (changes: Record<string, unknown>) => request(app).patch("/api/dentalClinic/patientTrip").set(callerHeader(staffA)).send({_id: created.body._id, ...stay, ...changes});
+        await vi.waitFor(() => expect(mail.sent.at(-1)).toMatchObject({kind: "tripPlanned"}));
+        const changed = () => mail.sent.filter((message) => message.kind === "tripChanged").length;
+
+        await edit({transfer: false});
+        expect(changed()).toBe(0);
+        await edit({arrivalAt: "2027-01-11T10:00:00.000Z"});
+        await vi.waitFor(() => expect(changed()).toBe(1));
+        await edit({arrivalAt: "2027-01-11T10:00:00.000Z", status: "cancelled"});
+        await vi.waitFor(() => expect(changed()).toBe(2));
+    }));
+
+    it("tells the patient when the deposit the clinic recorded is complete (DT-06)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const quote = await sentPlan(staffA, atA);
+        await asPatient("/acceptPlan", {plan: quote, signedName: "Giulia Bianchi", acceptTerms: true});
+        mail.sent = [];
+        await asStaff(staffA, "post", "/recordPayment", {_id: quote, amount: 100});
+        expect(mail.sent.some((message) => message.kind === "depositPaid")).toBe(false);
+        await asStaff(staffA, "post", "/recordPayment", {_id: quote, amount: 101});
+        expect(mail.sent.filter((message) => message.kind === "depositPaid")).toHaveLength(1);
+        await asStaff(staffA, "post", "/recordPayment", {_id: quote, amount: 500});
+        expect(mail.sent.filter((message) => message.kind === "depositPaid")).toHaveLength(1);
     }));
 });

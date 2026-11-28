@@ -174,10 +174,17 @@ export async function recordClinicPayment(
         throw apiValidationException("treatment_plan_payment_exceeds_due", "", null, ctx.languageCode, [String(due)]);
     }
     await recordManualCharge(source, input.amount, input.note, ctx);
+    const deposit = toMinor(plan.totals.deposit, decimals);
+    const coveredBefore = toMinor(plan.amountPaid, decimals) >= deposit;
     plan.amountPaid = paidAfter(plan, input.amount, decimals);
     plan.paymentStatus = paymentStatusFor(plan, false, decimals);
     plan.timeline.push({event: "payment_received", at: now, by: input.by, note: input.note ?? `manual ${roundToCurrency(input.amount, decimals)}`});
     await plan.save({session: ctx.session});
+    // While cards are off every deposit arrives this way (D190): the patient abroad learns their dates are secured (DT-06).
+    if (deposit > 0n && !coveredBefore && toMinor(plan.amountPaid, decimals) >= deposit) {
+        const inquiry = await clinicInquiryService.findById(nestedEntityToRef(plan.inquiry), {session: ctx.session});
+        if (inquiry) await notifyInquiryPatient("depositPaid", inquiry, {}, ctx);
+    }
 }
 
 /** Gives back up to `amount` of what was paid. Returns the amount refunded. */

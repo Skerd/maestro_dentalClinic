@@ -61,11 +61,28 @@ export async function assertTripFits(companyId: ObjectId, input: TripInput, ctx:
 
 /** A portal patient is told when the clinic plans a stay, so they can add their flights and hotel. */
 export async function notifyTripPlanned(trip: IPatientTrip, ctx: ClinicCtx): Promise<void> {
+    await notifyTripPatient("tripPlanned", trip, ctx);
+}
+
+/**
+ * The clinic moved a stay or changed its status (cancelled, for one): the patient is told before they book or keep
+ * flights for the old dates (DT-13). Details the patient adds (flights, hotel) tell the clinic instead.
+ */
+export async function notifyTripChanged(
+    before: Pick<IPatientTrip, "arrivalAt" | "departureAt" | "status">,
+    after: Pick<IPatientTrip, "arrivalAt" | "departureAt" | "status" | "plan">,
+    ctx: ClinicCtx,
+): Promise<void> {
+    const moved = before.arrivalAt.getTime() !== after.arrivalAt.getTime() || before.departureAt.getTime() !== after.departureAt.getTime();
+    if (moved || before.status !== after.status) await notifyTripPatient("tripChanged", after, ctx);
+}
+
+async function notifyTripPatient(kind: "tripPlanned" | "tripChanged", trip: Pick<IPatientTrip, "plan">, ctx: ClinicCtx): Promise<void> {
     const planId = nestedEntityToRef(trip.plan);
     if (!planId) return;
     const plan = await treatmentPlanService.findById(planId, {session: ctx.session}, undefined, "inquiry");
     const inquiry = plan ? await clinicInquiryService.findById(nestedEntityToRef(plan.inquiry), {session: ctx.session}) : null;
-    if (inquiry) await notifyInquiryPatient("tripPlanned", inquiry, {}, ctx);
+    if (inquiry) await notifyInquiryPatient(kind, inquiry, {}, ctx);
 }
 
 /** The patient's stays for their accepted plans among these inquiries, cancelled ones left out. */

@@ -90,5 +90,15 @@
   "subjectTripPlanned": "Besuch geplant — {companyName} ({number})",
   "preheaderTripPlanned": "Die Klinik hat die Daten Ihres Aufenthalts festgelegt.",
   "introTripPlanned": "{companyName} hat die Daten Ihres Aufenthalts festgelegt.",
-  "closingTripPlanned": "Öffnen Sie Ihre Anfrage, um die Daten zu sehen und Ihre Flüge und Unterkunft einzutragen."
+  "closingTripPlanned": "Öffnen Sie Ihre Anfrage, um die Daten zu sehen und Ihre Flüge und Unterkunft einzutragen.",
+  "headingQuoteExpiring": "Ihr Angebot läuft bald ab",
+  "subjectQuoteExpiring": "Ihr Angebot läuft bald ab — {companyName} ({number})",
+  "preheaderQuoteExpiring": "Nehmen Sie es vor Ablauf an oder fragen Sie nach einem neuen.",
+  "introQuoteExpiring": "Ihr Angebot von {companyName} ist nur noch wenige Tage gültig.",
+  "closingQuoteExpiring": "Öffnen Sie Ihre Anfrage, um es zu vergleichen und rechtzeitig anzunehmen. Brauchen Sie mehr Zeit, fragen Sie die Praxis im Gespräch nach einem neuen Angebot.",
+  "headingTripChanged": "Ihr Besuch hat sich geändert",
+  "subjectTripChanged": "Ihr Besuch hat sich geändert — {companyName} ({number})",
+  "preheaderTripChanged": "Ihre Praxis hat die Daten oder den Ablauf Ihres Aufenthalts geändert.",
+  "introTripChanged": "{companyName} hat Ihren Besuch geändert.",
+  "closingTripChanged": "Öffnen Sie Ihre Anfrage und prüfen Sie die neuen Daten, bevor Sie Flüge oder Unterkunft buchen oder ändern."
 }

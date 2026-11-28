@@ -90,5 +90,15 @@
   "subjectTripPlanned": "Visita pianificata — {companyName} ({number})",
   "preheaderTripPlanned": "La clinica ha fissato le date del tuo soggiorno.",
   "introTripPlanned": "{companyName} ha fissato le date del tuo soggiorno.",
-  "closingTripPlanned": "Apri la tua richiesta per vedere le date e aggiungere i voli e dove alloggerai."
+  "closingTripPlanned": "Apri la tua richiesta per vedere le date e aggiungere i voli e dove alloggerai.",
+  "headingQuoteExpiring": "Il tuo preventivo scade presto",
+  "subjectQuoteExpiring": "Il tuo preventivo scade presto — {companyName} ({number})",
+  "preheaderQuoteExpiring": "Accettalo prima che scada o chiedine uno nuovo.",
+  "introQuoteExpiring": "Il tuo preventivo di {companyName} è valido ancora per pochi giorni.",
+  "closingQuoteExpiring": "Apri la tua richiesta per confrontarlo e accettarlo in tempo. Se ti serve più tempo, chiedi alla clinica un nuovo preventivo nella conversazione.",
+  "headingTripChanged": "La tua visita è cambiata",
+  "subjectTripChanged": "La tua visita è cambiata — {companyName} ({number})",
+  "preheaderTripChanged": "La tua clinica ha cambiato le date o il programma del tuo soggiorno.",
+  "introTripChanged": "{companyName} ha cambiato la tua visita.",
+  "closingTripChanged": "Apri la tua richiesta per vedere le nuove date prima di prenotare o cambiare voli e alloggio."
 }

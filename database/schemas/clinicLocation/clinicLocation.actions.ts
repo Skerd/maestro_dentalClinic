@@ -5,6 +5,7 @@ import {validateSingleForm} from "armonia/src/modules/core/utilities/zod/shared.
 import type {ActionMessage} from "armonia/src/modules/core/types/shared.types";
 import ClinicLocationModel from "./clinicLocation";
 import {clinicLocationService} from "./clinicLocation.service";
+import {assertNoUpcomingAppointments} from "@dentalClinicModule/utilities/services/upcomingAppointments";
 
 export class ClinicLocationActions {
     @action({
@@ -39,6 +40,7 @@ async function setActiveState(params: Record<string, any>, isActive: boolean): P
     if (existing.isActive === isActive) {
         return {message: isActive ? "Clinic location already active" : "Clinic location already inactive"};
     }
+    if (!isActive) await assertNoUpcomingAppointments({location: existing._id}, "clinic_location_has_future_appointments", {companyId: company._id, session, languageCode});
 
     await clinicLocationService.updateByIdOrThrow(
         existing._id,

@@ -8,7 +8,7 @@ import {editPatientTripFormSchema} from "armonia/src/modules/dentalClinic/api/de
 import PatientTrip from "@dentalClinicModule/database/schemas/patientTrip/patientTrip";
 import {patientTripService} from "@dentalClinicModule/database/schemas/patientTrip/patientTrip.service";
 import {patientTripToDTO, patientTripsToDTO} from "@dentalClinicModule/utilities/mappers/patientTrip/patientTripMapper.dto";
-import {assertTripFits, notifyTripPlanned} from "@dentalClinicModule/utilities/services/patientTrips";
+import {assertTripFits, notifyTripChanged, notifyTripPlanned} from "@dentalClinicModule/utilities/services/patientTrips";
 
 export const basePath = "/api/dentalClinic/patientTrip";
 
@@ -61,4 +61,8 @@ export const {router} = createCrudRouter({
         return buildUpdateDataFromSchemaDef(PatientTripSchemaDef)(params, writeFields);
     },
     afterCreate: async (created, params: any) => notifyTripPlanned(created, ctxOf(params)),
+    afterUpdate: async (params: any, existing) => {
+        const updated = await patientTripService.findById(existing._id, {session: params.session});
+        if (updated) await notifyTripChanged(existing, updated, ctxOf(params));
+    },
 });

@@ -118,7 +118,7 @@ export function patientSmsText(data: PatientMessage): string {
     });
 }
 
-export type InquiryMessageKind = "requestSent" | "infoRequested" | "clinicMessage" | "declined" | "quoteReceived" | "planAccepted" | "depositPaid" | "tripPlanned";
+export type InquiryMessageKind = "requestSent" | "infoRequested" | "clinicMessage" | "declined" | "quoteReceived" | "planAccepted" | "depositPaid" | "tripPlanned" | "quoteExpiring" | "tripChanged";
 
 /** Copy suffix per kind: `subject{X}`, `heading{X}`, `preheader{X}`, `intro{X}`, `closing{X}`. */
 const INQUIRY_KIND_SUFFIX: Record<InquiryMessageKind, string> = {
@@ -130,6 +130,8 @@ const INQUIRY_KIND_SUFFIX: Record<InquiryMessageKind, string> = {
     planAccepted: "PlanAccepted",
     depositPaid: "DepositPaid",
     tripPlanned: "TripPlanned",
+    quoteExpiring: "QuoteExpiring",
+    tripChanged: "TripChanged",
 };
 
 export type InquiryMessage = {

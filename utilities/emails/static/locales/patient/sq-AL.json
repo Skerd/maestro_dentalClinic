@@ -90,5 +90,15 @@
   "subjectTripPlanned": "Vizita u planifikua — {companyName} ({number})",
   "preheaderTripPlanned": "Klinika caktoi datat e qëndrimit tuaj.",
   "introTripPlanned": "{companyName} caktoi datat e qëndrimit tuaj.",
-  "closingTripPlanned": "Hapni kërkesën tuaj për të parë datat dhe për të shtuar fluturimet dhe vendin ku do të qëndroni."
+  "closingTripPlanned": "Hapni kërkesën tuaj për të parë datat dhe për të shtuar fluturimet dhe vendin ku do të qëndroni.",
+  "headingQuoteExpiring": "Oferta juaj skadon së shpejti",
+  "subjectQuoteExpiring": "Oferta juaj skadon së shpejti — {companyName} ({number})",
+  "preheaderQuoteExpiring": "Pranojeni para se të skadojë ose kërkoni një të re.",
+  "introQuoteExpiring": "Oferta juaj nga {companyName} është e vlefshme edhe për pak ditë.",
+  "closingQuoteExpiring": "Hapni kërkesën tuaj për ta krahasuar dhe pranuar në kohë. Nëse ju duhet më shumë kohë, kërkojini klinikës një ofertë të re në bisedë.",
+  "headingTripChanged": "Vizita juaj ka ndryshuar",
+  "subjectTripChanged": "Vizita juaj ka ndryshuar — {companyName} ({number})",
+  "preheaderTripChanged": "Klinika juaj ndryshoi datat ose planin e qëndrimit tuaj.",
+  "introTripChanged": "{companyName} ndryshoi vizitën tuaj.",
+  "closingTripChanged": "Hapni kërkesën tuaj për të parë datat e reja para se të rezervoni ose ndryshoni fluturimet dhe akomodimin."
 }

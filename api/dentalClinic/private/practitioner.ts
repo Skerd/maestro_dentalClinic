@@ -18,6 +18,7 @@ import {blockingAppointmentFilter} from "@dentalClinicModule/utilities/services/
 import {lockPractitioner} from "@dentalClinicModule/utilities/services/appointmentBooking";
 
 import {appointmentService} from "@dentalClinicModule/database/schemas/appointment/appointment.service";
+import {assertNoUpcomingAppointments} from "@dentalClinicModule/utilities/services/upcomingAppointments";
 const mediaUpload = mediaUploadMW({fields: {photo: 1}, maxFileSize: 10 * 1024 * 1024});
 
 type ScheduleInput = {schedule?: {location: unknown; startTime: string; endTime: string}[]; locations?: unknown[]};
@@ -73,6 +74,19 @@ export const {router} = createCrudRouter({
     afterUpdate: async (params: any, existing) => {
         const {company, session, languageCode} = params;
         if (!SCHEDULE_FIELDS.some((field) => params[field] !== undefined)) return;
+        // Taking a location or treatment away from them would strand their bookings there (DS-36).
+        for (const field of ["locations", "services"] as const) {
+            if (params[field] === undefined) continue;
+            const kept = new Set((params[field] as string[]).map(String));
+            const removed = (existing[field] ?? []).filter((id: unknown) => !kept.has(String(id)));
+            if (removed.length) {
+                await assertNoUpcomingAppointments(
+                    {practitioner: existing._id, [field === "locations" ? "location" : "service"]: {$in: removed}},
+                    "practitioner_removed_has_future_appointments",
+                    {companyId: company._id, session, languageCode},
+                );
+            }
+        }
         assertValidSchedule(params, existing, languageCode);
         await lockPractitioner(existing._id, {companyId: company._id, session, languageCode});
         if (params.isActive === false && existing.isActive) {

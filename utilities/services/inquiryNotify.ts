@@ -12,6 +12,7 @@ import {inquiryEmailEventType} from "@dentalClinicModule/kafka/kafkaProducer";
 
 import {userService} from "@coreModule/database/schemas/user/user.service";
 import {companyService} from "@coreModule/database/schemas/company/company.service";
+import {clinicAlertReceivers} from "./clinicAlertReceivers";
 type NotifyCtx = {session?: ClientSession | null; languageCode: string};
 
 /** The patient's case on the portal, behind their login. */
@@ -41,7 +42,7 @@ export async function notifyInquiryStaff(
     const config = await clinicConfigService.findForCompany(companyId, {languageCode: ctx.languageCode});
     const assignee = nestedEntityToRef(inquiry.assignedTo);
     const receiverIds = [...new Set([
-        ...(config?.inquiryNotifyUsers ?? []).map((user) => String(nestedEntityToRef(user))),
+        ...(await clinicAlertReceivers(companyId, config?.inquiryNotifyUsers)),
         ...(assignee ? [String(assignee)] : []),
     ])];
     if (!receiverIds.length) return;

@@ -16,6 +16,7 @@ import {appointmentEmailEventType} from "@dentalClinicModule/kafka/kafkaProducer
 import {companySiteUrl, portalAccountUrl} from "@coreModule/utilities/marketing/portalCompanies";
 
 import {companyService} from "@coreModule/database/schemas/company/company.service";
+import {clinicAlertReceivers} from "./clinicAlertReceivers";
 function formatLocal(date: Date, timeZone: string, languageCode: string): string {
     return new Intl.DateTimeFormat(languageCode, {timeZone, dateStyle: "full", timeStyle: "short"}).format(date);
 }
@@ -85,7 +86,7 @@ export async function notifyPatient(
     });
 }
 
-/** In-app alert to the staff listed in the clinic settings. */
+/** In-app alert to the staff listed in the clinic settings, else its admins. */
 export async function notifyClinicStaff(
     code: (typeof NotificationEventCodes)[keyof typeof NotificationEventCodes],
     appointment: IAppointment,
@@ -93,7 +94,7 @@ export async function notifyClinicStaff(
 ): Promise<void> {
     const companyId = nestedEntityToRef(appointment.company);
     const config = await clinicConfigService.findForCompany(companyId, {languageCode: ctx.languageCode});
-    const receiverIds = (config?.notifyUsers ?? []).map((user) => String(nestedEntityToRef(user)));
+    const receiverIds = await clinicAlertReceivers(companyId, config?.notifyUsers);
     if (!receiverIds.length) return;
     await runAfterCommit(ctx.session, async () => {
         emitNotificationEvent(code, {

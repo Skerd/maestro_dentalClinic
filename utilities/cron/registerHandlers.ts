@@ -1,14 +1,17 @@
 import {registerCronHandler} from "@coreModule/cronjobs/registry/handlerRegistry";
 import {runAppointmentReminders} from "@dentalClinicModule/utilities/cronJobs/appointmentReminderJob";
+import {runPendingAppointmentFollowUp} from "@dentalClinicModule/utilities/cronJobs/pendingAppointmentJob";
 import {runAppointmentRetention} from "@dentalClinicModule/utilities/cronJobs/appointmentRetentionJob";
 import {runInquiryResponseAlerts} from "@dentalClinicModule/utilities/cronJobs/inquiryResponseAlertJob";
-import {expirePlans} from "@dentalClinicModule/utilities/services/treatmentPlans";
+import {expirePlans, remindExpiringPlans} from "@dentalClinicModule/utilities/services/treatmentPlans";
+import {CONSTANTS} from "@coreModule/environment";
 
 export function registerDentalClinicCronHandlers(): void {
     registerCronHandler({
         code: "dentalClinic.reminders",
         handler: async (ctx) => {
             await runAppointmentReminders(ctx.company, ctx.logger);
+            await runPendingAppointmentFollowUp(ctx.company, ctx.logger);
         },
         defaultJob: {
             name: "Appointment reminders",
@@ -45,10 +48,12 @@ export function registerDentalClinicCronHandlers(): void {
         code: "dentalClinic.quoteExpiry",
         handler: async (ctx) => {
             const expired = await expirePlans(ctx.company);
-            ctx.logger.finish(`Quotes expired: ${expired}`);
+            // The email is in the patient's own language; this is only the fallback for the job's own messages.
+            const reminded = await remindExpiringPlans(ctx.company, CONSTANTS.DEFAULT_LANGUAGE ?? "en-US");
+            ctx.logger.finish(`Quotes expired: ${expired}, patients reminded of quotes ending soon: ${reminded}`);
         },
         defaultJob: {
-            name: "Expire quotes past their date",
+            name: "Expire quotes past their date and remind patients before",
             cronExpression: "0 15 2 * * *",
             priority: 5,
         },

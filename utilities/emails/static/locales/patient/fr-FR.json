@@ -90,5 +90,15 @@
   "subjectTripPlanned": "Visite planifiée — {companyName} ({number})",
   "preheaderTripPlanned": "La clinique a fixé les dates de votre séjour.",
   "introTripPlanned": "{companyName} a fixé les dates de votre séjour.",
-  "closingTripPlanned": "Ouvrez votre demande pour voir les dates et ajouter vos vols et votre hébergement."
+  "closingTripPlanned": "Ouvrez votre demande pour voir les dates et ajouter vos vols et votre hébergement.",
+  "headingQuoteExpiring": "Votre devis expire bientôt",
+  "subjectQuoteExpiring": "Votre devis expire bientôt — {companyName} ({number})",
+  "preheaderQuoteExpiring": "Acceptez-le avant son expiration ou demandez-en un nouveau.",
+  "introQuoteExpiring": "Votre devis de {companyName} est encore valable quelques jours.",
+  "closingQuoteExpiring": "Ouvrez votre demande pour le comparer et l'accepter à temps. S'il vous faut plus de temps, demandez un nouveau devis à la clinique dans la conversation.",
+  "headingTripChanged": "Votre visite a changé",
+  "subjectTripChanged": "Votre visite a changé — {companyName} ({number})",
+  "preheaderTripChanged": "Votre clinique a modifié les dates ou le déroulement de votre séjour.",
+  "introTripChanged": "{companyName} a modifié votre visite.",
+  "closingTripChanged": "Ouvrez votre demande pour voir les nouvelles dates avant de réserver ou de modifier vos vols et votre hébergement."
 }

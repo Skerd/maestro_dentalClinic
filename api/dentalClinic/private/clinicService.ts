@@ -14,6 +14,7 @@ import {ClinicServiceActions} from "@dentalClinicModule/database/schemas/clinicS
 import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service";
 import type {IClinicService} from "@dentalClinicModule/database/schemas/clinicService/clinicService";
 import type {ObjectId} from "mongodb";
+import {assertNoUpcomingAppointments} from "@dentalClinicModule/utilities/services/upcomingAppointments";
 
 const mediaUpload = mediaUploadMW({
     fields: {images: 8, videos: 3},
@@ -67,6 +68,10 @@ export const {router} = createCrudRouter({
     buildUpdateData: (params: any, writeFields) => buildUpdateDataFromSchemaDef(ClinicServiceSchemaDef)(params, writeFields),
     afterUpdate: async (params: any, existing) => {
         assertPrice(params, existing, params.languageCode);
+        // Switching it off would strand patients still to come (DS-35).
+        if (params.isActive === false && existing.isActive) {
+            await assertNoUpcomingAppointments({service: existing._id}, "clinic_service_has_future_appointments", {companyId: params.company._id, session: params.session, languageCode: params.languageCode});
+        }
     },
     overrideRestoreHandler: restoreUnlessKeyTaken({
         model: ClinicService,

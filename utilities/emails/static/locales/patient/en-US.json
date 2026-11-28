@@ -90,5 +90,15 @@
   "subjectTripPlanned": "Your visit is planned — {companyName} ({number})",
   "preheaderTripPlanned": "Your clinic set the dates of your stay.",
   "introTripPlanned": "{companyName} has planned the dates of your stay.",
-  "closingTripPlanned": "Open your case to see the dates and add your flights and where you will stay."
+  "closingTripPlanned": "Open your case to see the dates and add your flights and where you will stay.",
+  "headingQuoteExpiring": "Your quote ends soon",
+  "subjectQuoteExpiring": "Your quote ends soon — {companyName} ({number})",
+  "preheaderQuoteExpiring": "Accept it before it expires, or ask for a new one.",
+  "introQuoteExpiring": "Your quote from {companyName} is valid for a few more days.",
+  "closingQuoteExpiring": "Open your case to compare it and accept it in time. If you need more time, ask the clinic for a new quote in the conversation.",
+  "headingTripChanged": "Your visit has changed",
+  "subjectTripChanged": "Your visit has changed — {companyName} ({number})",
+  "preheaderTripChanged": "Your clinic changed the dates or the plan of your stay.",
+  "introTripChanged": "{companyName} has changed your visit.",
+  "closingTripChanged": "Open your case to see the new dates before you book or change flights and where you stay."
 }

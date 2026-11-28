@@ -104,4 +104,13 @@ export const {router} = createCrudRouter({
         await notifyPatient("confirmed", created, {session, languageCode});
     },
     buildUpdateData: () => ({}),
+    /**
+     * A booking still to happen is cancelled, never deleted: deleting freed the slot, broke the patient's link and told
+     * nobody, so the patient still came (DS-10). Cancelled, completed and missed ones may be deleted.
+     */
+    beforeDelete: async ({languageCode}, appointment) => {
+        if (appointment.status === "pending" || appointment.status === "confirmed") {
+            throw apiValidationException("appointment_cancel_before_delete", "", null, languageCode);
+        }
+    },
 });

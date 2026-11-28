@@ -442,6 +442,7 @@ export const clinicConfigEditFormView: ViewConfig = {
                         name: "notifyUsers",
                         widget: "#ObjectIdChipsInput",
                         label: "form.notifyUsersLabel",
+                        description: "form.notifyUsersDescription",
                         widgetProps: {
                             apiUrl: "/api/company/users/select",
                             postBody: {administration: true},
@@ -464,6 +465,7 @@ export const clinicConfigEditFormView: ViewConfig = {
                         name: "inquiryNotifyUsers",
                         widget: "#ObjectIdChipsInput",
                         label: "form.inquiryNotifyUsersLabel",
+                        description: "form.inquiryNotifyUsersDescription",
                         widgetProps: {
                             apiUrl: "/api/company/users/select",
                             postBody: {administration: true},

@@ -7,7 +7,7 @@ import {clinicMessageService} from "@dentalClinicModule/database/schemas/clinicM
 import {NotificationEventCodes} from "@dentalClinicModule/domain/notifications/notificationEventCodes";
 import type {ClinicCtx} from "./appointmentBooking";
 import {inquiryCompanyId, shareFiles} from "./inquiryIntake";
-import {isOpenInquiry, markResponded} from "./inquiryLifecycle";
+import {fulfilInfoRequests, isOpenInquiry, markResponded} from "./inquiryLifecycle";
 import {notifyInquiryPatient, notifyInquiryStaff} from "./inquiryNotify";
 
 const UNREAD_FIELD: Record<ClinicMessageSender, "unreadForClinic" | "unreadForPatient"> = {
@@ -69,6 +69,8 @@ export async function postInquiryMessage(
     inquiry.lastMessageAt = now;
     inquiry[UNREAD_FIELD[otherSide(input.from)]] += 1;
     if (input.from === "clinic") markResponded(inquiry, now);
+    // "Anything else" the clinic asked for is answered in words as well as in files (DT-07).
+    else fulfilInfoRequests(inquiry, ["other"], now);
     await inquiry.save({session: ctx.session});
 
     if (input.from === "patient") {

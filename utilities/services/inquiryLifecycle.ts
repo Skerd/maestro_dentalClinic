@@ -22,6 +22,7 @@ import type {IMedicalHistory} from "@dentalClinicModule/database/schemas/shared/
 
 import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
 import {clinicMessageService} from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage.service";
+import {treatmentPlanService} from "@dentalClinicModule/database/schemas/treatmentPlan/treatmentPlan.service";
 import {userService} from "@coreModule/database/schemas/user/user.service";
 type Actor = {userId?: string | ObjectId; now?: Date};
 
@@ -88,10 +89,16 @@ export async function requestInquiryInfo(
 /**
  * What a clinic gives back when the request ends there without it (declined, lost, withdrawn): its access to the
  * patient's files, those attached to the request and those sent in its messages, and the medical history, which only
- * the clinic that treats the patient keeps (DT-08, DT-09). The inquiry is saved by the caller.
+ * the clinic that treats the patient keeps (DT-08, DT-09). Its open quotes end too, so the patient is never offered an
+ * Accept that fails (DT-04). The inquiry is saved by the caller.
  */
 export async function releaseClinicAccess(inquiry: IClinicInquiry, ctx: ClinicCtx): Promise<void> {
     const companyId = inquiryCompanyId(inquiry);
+    await treatmentPlanService.updateMany(
+        {company: companyId, inquiry: inquiry._id, status: {$in: ["sent", "draft"]}},
+        {$set: {status: "rejected"}, $push: {timeline: {event: "rejected", at: new Date(), note: inquiry.status}}},
+        {session: ctx.session},
+    );
     const messages = await clinicMessageService.find({company: companyId, inquiry: inquiry._id, from: "patient", deletedAt: null}, {session: ctx.session});
     const sentInChat = messages.flatMap((message) => idsOf(message.attachments));
     await unshareFiles([...idsOf(inquiry.files), ...sentInChat], companyId, ctx);
@@ -139,6 +146,17 @@ export async function shareInquiryContact(inquiry: IClinicInquiry, actor: Actor,
 }
 
 /**
+ * Marks what the patient answered as received; once nothing is outstanding the request goes back to the clinic's
+ * review. The inquiry is saved by the caller.
+ */
+export function fulfilInfoRequests(inquiry: IClinicInquiry, kinds: readonly InfoRequestKind[], at: Date): void {
+    for (const request of inquiry.infoRequests) {
+        if (!request.fulfilledAt && kinds.includes(request.kind)) request.fulfilledAt = at;
+    }
+    if (inquiry.status === "info_requested" && !openInfoRequests(inquiry).length) inquiry.status = "in_review";
+}
+
+/**
  * More files from the patient, optionally answering what the clinic asked for. Once nothing
  * is outstanding the inquiry goes back to the clinic's review.
  */
@@ -148,18 +166,15 @@ export async function attachInquiryFiles(
     ctx: ClinicCtx,
 ): Promise<void> {
     assertStatus(inquiry, INQUIRY_OPEN_STATUSES, ctx.languageCode);
-    const fulfils = new Set((input.fulfils ?? []).filter(isInfoKind));
+    // Files never answer the medical history: only the signed questionnaire does (DT-07).
+    const fulfils = (input.fulfils ?? []).filter(isInfoKind).filter((kind) => kind !== "medical_history");
     const files = await claimPatientUploads(input.fileIds, input.owner, ctx);
     const known = new Set(idsOf(inquiry.files).map(String));
     const added = files.filter((file) => !known.has(String(file)));
     // Shared first: an inquiry may only reference files its clinic can open (D104).
     await shareFiles(added, [inquiryCompanyId(inquiry)], ctx);
     inquiry.set("files", [...idsOf(inquiry.files), ...added]);
-    const at = record(inquiry, "files_added", input);
-    for (const request of inquiry.infoRequests) {
-        if (!request.fulfilledAt && fulfils.has(request.kind)) request.fulfilledAt = at;
-    }
-    if (inquiry.status === "info_requested" && !openInfoRequests(inquiry).length) inquiry.status = "in_review";
+    fulfilInfoRequests(inquiry, fulfils, record(inquiry, "files_added", input));
     inquiry.unreadForClinic += 1;
     await inquiry.save({session: ctx.session});
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_FILES_ADDED, inquiry, ctx);

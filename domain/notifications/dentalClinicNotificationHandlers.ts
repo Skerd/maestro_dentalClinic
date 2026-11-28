@@ -14,6 +14,8 @@ type ClinicCode = (typeof NotificationEventCodes)[keyof typeof NotificationEvent
 const DESCRIPTIONS: Record<ClinicCode, (payload: Record<string, unknown>) => string> = {
     [NotificationEventCodes.APPOINTMENT_NEW]: (p) => `New appointment ${p.number ?? ""} on ${p.when ?? ""}`,
     [NotificationEventCodes.APPOINTMENT_CANCELLED]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} was cancelled by the patient`,
+    [NotificationEventCodes.APPOINTMENT_AWAITING_CONFIRMATION]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} still waits for your confirmation`,
+    [NotificationEventCodes.APPOINTMENT_NOT_CONFIRMED]: (p) => `Appointment ${p.number ?? ""} on ${p.when ?? ""} was cancelled: nobody confirmed it in time`,
     [NotificationEventCodes.INQUIRY_NEW]: (p) => `New estimate request ${p.number ?? ""}`,
     [NotificationEventCodes.INQUIRY_MESSAGE]: (p) => `New patient message on request ${p.number ?? ""}`,
     [NotificationEventCodes.INQUIRY_FILES_ADDED]: (p) => `The patient added files to request ${p.number ?? ""}`,

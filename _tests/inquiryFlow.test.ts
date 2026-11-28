@@ -63,6 +63,7 @@ import User from "@coreModule/database/schemas/user/user";
 import * as auditLogRoute from "@coreModule/api/auxiliary/private/auditLog";
 import {registerAuditTimelineMasks} from "@coreModule/domain/audit/auditTimelineMasks";
 import {dentalClinicAuditTimelineMasks} from "@dentalClinicModule/domain/audit/inquiryAuditMask";
+import {clinicAlertReceivers} from "@dentalClinicModule/utilities/services/clinicAlertReceivers";
 
 const platformId = new ObjectId();
 const clinicA = new ObjectId();
@@ -343,5 +344,34 @@ describe("what a clinic the patient has not chosen can see (Round 1)", {timeout:
         expect((await asClinic(staffB, "/decline", {_id: atB!._id.toString()})).body.status).toBe("declined");
         expect((await Media.findById(photo._id))!.sharedWithCompanies).toEqual([]);
         expect((await ClinicInquiry.findById(atB!._id))!.medicalHistory).toBeUndefined();
+    }));
+});
+
+describe("answering what the clinic asked for, and who hears about it (dental Round 2)", {timeout: 60000}, () => {
+    it("lets an upload answer only the ask it was sent for, never the medical history, and a reply answer 'other' (DT-07)", () => acrossCompanies(async () => {
+        const {body} = await sendRequest();
+        const atA = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicA});
+        const id = atA!._id.toString();
+        await asClinic(staffA, "/requestInfo", {_id: id, kinds: ["opg", "medical_history", "other"]});
+
+        const opg = await upload("opg.jpg");
+        await asPatient("/attach", {inquiry: id, files: [opg._id.toString()], fulfils: ["opg", "medical_history"]});
+        const open = () => ClinicInquiry.findById(id).then((inquiry) => inquiry!.infoRequests.filter((request) => !request.fulfilledAt).map((request) => request.kind).sort());
+        expect(await open()).toEqual(["medical_history", "other"]);
+
+        await asPatient("/message", {inquiry: id, body: "My dentist at home said the bridge is loose."});
+        expect(await open()).toEqual(["medical_history"]);
+        expect((await ClinicInquiry.findById(id))!.status).toBe("info_requested");
+    }));
+
+    it("alerts the clinic's admins when nobody is set to hear about requests (DT-11)", () => acrossCompanies(async () => {
+        const adminRole = new ObjectId();
+        const owner = new ObjectId();
+        await Role.collection.insertOne({_id: adminRole, name: "General Administrator", slug: "company 0:reserved:general_administrator", company: clinicA, isAdmin: true, permissions: []});
+        await User.collection.deleteMany({_id: owner});
+        await User.collection.insertOne({_id: owner, username: "owner@clinic.example", companies: [clinicA], roles: [{_id: new ObjectId(), company: clinicA, roles: [adminRole], active: "active"}]});
+        expect(await clinicAlertReceivers(clinicA, [])).toEqual([owner.toString()]);
+        const listed = new ObjectId();
+        expect(await clinicAlertReceivers(clinicA, [listed])).toEqual([listed.toString()]);
     }));
 });
