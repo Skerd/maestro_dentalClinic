@@ -53,6 +53,8 @@ export const treatmentPlanSheetView: ViewConfig = {
                         {
                             render: "#DisplayCard",
                             permissions: {read: "optionLabel"},
+                            // An unnamed quote has no option to show (TD-F181).
+                            dependent: "optionLabel",
                             field: {
                                 name: "optionLabel",
                                 widget: "#DisplayCard",
@@ -139,6 +141,8 @@ export const treatmentPlanSheetView: ViewConfig = {
                         {
                             render: "#DisplayCard",
                             permissions: {read: "totals"},
+                            // Only a quote that asks a deposit has an amount to show (TD-F181).
+                            props: {watchField: "depositType", whenValues: ["fixed", "percent"]},
                             field: {
                                 // What the deposit comes to, whichever way it was set (amount or percentage).
                                 name: "totals.deposit",
@@ -175,6 +179,8 @@ export const treatmentPlanSheetView: ViewConfig = {
                         {
                             render: "#DisplayCard",
                             permissions: {read: "amountPaid"},
+                            // Shown once money has come in, deposit or full payment (TD-F181).
+                            props: {watchField: "paymentStatus", whenValues: ["deposit_paid", "paid", "partially_refunded", "refunded"]},
                             field: {
                                 name: "amountPaid",
                                 widget: "#DisplayCard",
