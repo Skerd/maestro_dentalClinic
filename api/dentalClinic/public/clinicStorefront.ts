@@ -445,9 +445,10 @@ router.post(
         const {origin, languageCode, token, session, logger} = params;
         const company = await resolveCompanyByOrigin(origin, languageCode);
         const patient = await patientFromHistoryLink(token, company, languageCode, session);
-        await keepMedicalHistory(patient, buildMedicalHistory(params, new Date(), languageCode), {session, logger, languageCode});
+        // The link is spent with the same save that keeps the answers: one history entry, not two.
         patient.historyLinkVersion = (patient.historyLinkVersion ?? 0) + 1;
-        await patient.save({session});
+        await keepMedicalHistory(patient, buildMedicalHistory(params, new Date(), languageCode), {session, logger, languageCode});
+        if (patient.isModified()) await patient.save({session});
         return {data: {saved: true}};
     }),
 );
