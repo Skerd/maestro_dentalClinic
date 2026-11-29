@@ -30,6 +30,15 @@ export class ClinicConfigService extends BaseCrudService<IClinicConfig, typeof C
         return currency;
     }
 
+    /** Each clinic's currency id and code, for the public directory's price filter (rows without a code left out). */
+    async currenciesByCompany(companyIds: ObjectId[]): Promise<Map<string, {_id: string; abbreviation: string}>> {
+        const rows = await ClinicConfig.find({company: {$in: companyIds}, deletedAt: null}).select("company currency").populate("currency", "abbreviation")
+            .lean<{company: ObjectId; currency?: {_id: ObjectId; abbreviation?: string}}[]>();
+        return new Map(rows.flatMap((row) => row.currency?.abbreviation
+            ? [[String(row.company), {_id: String(row.currency._id), abbreviation: row.currency.abbreviation}] as const]
+            : []));
+    }
+
     /**
      * The company's clinic settings, created with defaults (public booking off, the
      * platform's first currency, D160) the first time staff open them.

@@ -1,7 +1,6 @@
 import {userService} from "@coreModule/database/schemas/user/user.service";
 import {companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {clinicReviewService} from "@dentalClinicModule/database/schemas/clinicReview/clinicReview.service";
-import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import {Router, type Request, type Response} from "express";
 import {ObjectId} from "mongodb";
 import authMW, {type NotAuthenticatedMWType} from "@coreModule/utilities/middlewares/authMW";
@@ -270,19 +269,15 @@ router.post(
     asyncHandler(async ({origin, languageCode}: NotAuthenticatedMWType): Promise<RequestableClinicsResponse> => asCrossTenant("the public clinic directory lists every clinic", async () => {
         const companyIds = await requestableClinicIds(await requestScope(origin, languageCode));
         const listed = {company: {$in: companyIds}, isActive: true, isPublic: true, ...notHiddenByPlatform(), deletedAt: null};
-        const [cities, configs, services, responseHours, ratings, prices, currencies] = await Promise.all([
+        const [cities, configs, services, responseHours, ratings, prices, currencyOf] = await Promise.all([
             addressCitiesByCompany(ClinicLocation, companyIds),
             clinicConfigService.find({company: {$in: companyIds}, deletedAt: null}, {}, undefined, "company languagesSpoken implantBrands profileTexts"),
             clinicServiceService.findCategoriesLean(listed),
             medianResponseHours(companyIds),
             clinicReviewService.publishedRatingsByCompany(companyIds),
             clinicServiceService.findListedPricesLean(listed),
-            ClinicConfig.find({company: {$in: companyIds}, deletedAt: null}).select("company currency").populate("currency", "abbreviation")
-                .lean<{company: ObjectId; currency?: {_id: ObjectId; abbreviation?: string}}[]>(),
+            clinicConfigService.currenciesByCompany(companyIds),
         ]);
-        const currencyOf = new Map(currencies.flatMap((row) => row.currency?.abbreviation
-            ? [[String(row.company), {_id: String(row.currency._id), abbreviation: row.currency.abbreviation}]]
-            : []));
         const cards = await portalCompanyCards(companyIds, cities);
         const configByCompany = new Map(configs.map((config) => [String(config.company), config]));
         return {
