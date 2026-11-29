@@ -397,6 +397,8 @@ router.post(
             // Written by the patient: their portal account when the booking has one, as at booking.
             {session, logger, languageCode, auditUserId: nestedEntityToRef(appointment.customer)},
         );
+        // Reviews show at once (D178), so the clinic hears of each one (DS-44).
+        await notifyClinicStaff(NotificationEventCodes.CLINIC_REVIEW_NEW, appointment, {session, languageCode});
         return {data: {saved: true}};
     }),
 );

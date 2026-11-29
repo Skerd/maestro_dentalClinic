@@ -1,3 +1,4 @@
+import {INQUIRY_RELEASED_STATUSES} from "armonia/src/modules/dentalClinic/constants";
 import type {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import type {ClinicMessageSender} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicMessage/clinicMessage.forms";
@@ -30,7 +31,10 @@ function assertCanMessage(inquiry: IClinicInquiry, languageCode: string): void {
  */
 export async function readThread(inquiry: IClinicInquiry, reader: ClinicMessageSender, ctx: ClinicCtx): Promise<IClinicMessage[]> {
     const filter = {company: inquiryCompanyId(inquiry), inquiry: inquiry._id, deletedAt: null};
+    // A clinic the request ended without gave the patient's files back: their attachments leave its thread (DT-35).
+    const released = reader === "clinic" && INQUIRY_RELEASED_STATUSES.includes(inquiry.status);
     const messages = await clinicMessageService.find(filter, {session: ctx.session}, [{path: "author", select: "name surname"}, {path: "attachments", select: "originalName fileName mimeType sizeInBytes type"}], undefined, {createdAt: 1});
+    if (released) for (const message of messages) if (message.from === "patient") message.set("attachments", [], {strict: false});
     const now = new Date();
     const unread = await clinicMessageService.updateMany({...filter, from: otherSide(reader), readAt: null}, {$set: {readAt: now}}, {session: ctx.session});
     if (unread.modifiedCount || inquiry[UNREAD_FIELD[reader]]) {

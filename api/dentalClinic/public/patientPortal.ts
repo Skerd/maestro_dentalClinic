@@ -1,3 +1,4 @@
+import {companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {clinicReviewService} from "@dentalClinicModule/database/schemas/clinicReview/clinicReview.service";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import {Router, type Request, type Response} from "express";
@@ -514,12 +515,14 @@ router.post(
 );
 
 /** A trip as the patient sees it; its plan must be populated with `phases`. */
-function toPatientTrip(trip: IPatientTrip, clinicNames: Map<string, string>): PatientTripView {
+function toPatientTrip(trip: IPatientTrip, clinics: Map<string, {name: string; timeZone: string}>): PatientTripView {
     const clinicId = String(nestedEntityToRef(trip.company));
     const phases = trip.plan?.phases ?? [];
+    const clinic = clinics.get(clinicId);
     return {
         _id: trip._id.toString(),
-        clinic: {_id: clinicId, name: clinicNames.get(clinicId) ?? ""},
+        clinic: {_id: clinicId, name: clinic?.name ?? ""},
+        timeZone: clinic?.timeZone ?? "UTC",
         phase: trip.phase,
         phaseTitle: trip.phase ? phases[trip.phase - 1]?.title : undefined,
         status: trip.status,
@@ -532,9 +535,10 @@ function toPatientTrip(trip: IPatientTrip, clinicNames: Map<string, string>): Pa
     };
 }
 
-async function clinicNamesOf(trips: IPatientTrip[]): Promise<Map<string, string>> {
+/** The trips' clinics: their names, and the time zone their trips are read in. */
+async function clinicsOf(trips: IPatientTrip[]): Promise<Map<string, {name: string; timeZone: string}>> {
     const cards = await portalCompanyCards(idsOf(trips.map((trip) => trip.company)), new Map());
-    return new Map(cards.map((card) => [card._id, card.name]));
+    return new Map(await Promise.all(cards.map(async (card) => [card._id, {name: card.name, timeZone: await companyTimeZoneOf(card._id)}] as const)));
 }
 
 /** The stays the chosen clinic planned for one request: dates, flights, hotel and pickup. */
@@ -548,8 +552,8 @@ router.post(
         const user = await requirePortalAccount(params.customer, params.origin, params.languageCode);
         const inquiries = await clinicInquiryService.find({account: user._id, requestGroup: params.requestGroup, deletedAt: null}, {}, undefined, "_id");
         const trips = await tripsOfInquiries(inquiries.map((inquiry) => inquiry._id), {});
-        const names = await clinicNamesOf(trips);
-        return {data: trips.map((trip) => toPatientTrip(trip, names))};
+        const clinics = await clinicsOf(trips);
+        return {data: trips.map((trip) => toPatientTrip(trip, clinics))};
     })),
 );
 
@@ -574,7 +578,7 @@ router.post(
             {session, logger, languageCode, auditUserId: user._id},
         );
         await trip.populate({path: "plan", select: "phases inquiry"});
-        return {data: toPatientTrip(trip, await clinicNamesOf([trip]))};
+        return {data: toPatientTrip(trip, await clinicsOf([trip]))};
     })),
 );
 

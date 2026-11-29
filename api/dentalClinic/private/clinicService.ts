@@ -53,6 +53,7 @@ export const {router} = createCrudRouter({
     toDTO: clinicServiceToDTO,
     toDTOArray: clinicServicesToDTO,
     toSelect: clinicServicesToSelect,
+    selectProjection: "_id name durationMinutes",
     defaultSort: {sortOrder: 1, name: 1},
     extraSelectFilter: () => ({isActive: true}),
     actions: ClinicServiceActions,

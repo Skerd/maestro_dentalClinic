@@ -189,7 +189,7 @@ export const scheduleExceptionCreateFormView: ViewConfig = {
                                 label: "form.startAtLabel",
                                 placeholder: "form.startAtPlaceholder",
                                 required: true,
-                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm"},
+                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm", companyTimeZone: true},
                             },
                         },
                         {
@@ -200,7 +200,7 @@ export const scheduleExceptionCreateFormView: ViewConfig = {
                                 label: "form.endAtLabel",
                                 placeholder: "form.endAtPlaceholder",
                                 required: true,
-                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm"},
+                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm", companyTimeZone: true},
                             },
                         },
                         {
@@ -263,7 +263,7 @@ export const scheduleExceptionEditFormView: ViewConfig = {
                                 label: "form.startAtLabel",
                                 placeholder: "form.startAtPlaceholder",
                                 required: true,
-                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm"},
+                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm", companyTimeZone: true},
                             },
                         },
                         {
@@ -275,7 +275,7 @@ export const scheduleExceptionEditFormView: ViewConfig = {
                                 label: "form.endAtLabel",
                                 placeholder: "form.endAtPlaceholder",
                                 required: true,
-                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm"},
+                                widgetProps: {valueFormat: "YYYY-MM-DD HH:mm", companyTimeZone: true},
                             },
                         },
                         {

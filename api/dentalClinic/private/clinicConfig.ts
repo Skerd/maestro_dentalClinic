@@ -3,6 +3,7 @@ import type {ObjectId} from "mongodb";
 import {createCrudRouter} from "@coreModule/api/crudRouterFactory";
 import {buildCreateDataFromSchemaDef, buildUpdateDataFromSchemaDef} from "@coreModule/api/buildUpdateDataFromSchemaDef";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
+import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
 import {mediaUploadMW} from "@coreModule/utilities/middlewares/mediaUploadMW";
 import {CLINIC_GALLERY_MAX_ITEMS} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/clinicConfig.schema-def";
 import {ClinicConfigSchemaDef} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/clinicConfig.schema-def";
@@ -51,6 +52,17 @@ async function assertReadyForInquiries(companyId: ObjectId, session: ClientSessi
     if (!company?.bankAccount?.iban) throw apiValidationException("clinic_setup_missing_bank_account", "", null, languageCode);
 }
 
+/**
+ * Treatment prices are amounts in the clinic's currency (D207, DS-38): switching it while any treatment has a price
+ * would silently relabel every one of them, so it is refused until those prices are cleared.
+ */
+async function assertCurrencyChangeKeepsPrices(companyId: ObjectId, nextCurrency: string, session: ClientSession, languageCode: string): Promise<void> {
+    const current = await clinicConfigService.findOne({company: companyId, deletedAt: null}, {session}, undefined, "currency");
+    if (!current?.currency || String(nestedEntityToRef(current.currency)) === nextCurrency) return;
+    const priced = await clinicServiceService.count({company: companyId, deletedAt: null, priceType: {$in: ["fixed", "from"]}, price: {$gt: 0}}, {session});
+    if (priced) throw apiValidationException("clinic_currency_change_with_prices", "", null, languageCode, [String(priced)]);
+}
+
 const galleryUpload = mediaUploadMW({
     fields: {gallery: CLINIC_GALLERY_MAX_ITEMS},
     fieldMimeTypes: {gallery: ["image/jpeg", "image/png", "image/webp"]},
@@ -78,6 +90,9 @@ export const {router} = createCrudRouter({
     buildUpdateData: async (params: any, writeFields) => {
         if (params.publicBookingEnabled === true && writeFields.publicBookingEnabled) {
             await assertReadyForPublicBooking(params.company._id, params.session, params.languageCode);
+        }
+        if (params.currency && writeFields.currency) {
+            await assertCurrencyChangeKeepsPrices(params.company._id, String(params.currency), params.session, params.languageCode);
         }
         if (params.inquiriesEnabled === true && writeFields.inquiriesEnabled) {
             const current = await clinicConfigService.findOne({company: params.company._id, deletedAt: null}, {session: params.session}, undefined, "inquiriesEnabled");

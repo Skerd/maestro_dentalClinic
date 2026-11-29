@@ -14,7 +14,7 @@ export function patientToDTO(patient: IPatient): Patient {
         number: patient.number,
         firstName: patient.firstName,
         lastName: patient.lastName,
-        dateOfBirth: patient.dateOfBirth?.toISOString(),
+        dateOfBirth: patient.dateOfBirth,
         sex: patient.sex,
         email: patient.email,
         phone: patient.phone,

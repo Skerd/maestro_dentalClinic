@@ -360,6 +360,17 @@ describe("the patient accepting a quote", {timeout: 60000}, () => {
         expect((await asPatient("/acceptPlan", {plan: id, signedName: "Giulia Bianchi", acceptTerms: true})).body.error_code).toBe("treatment_plan_invalid_status");
     }));
 
+    it("ends a quote at the clinic's midnight, not UTC's (DT-20)", () => acrossCompanies(async () => {
+        const {atA} = await requestToBoth();
+        const id = await sentPlan(staffA, atA);
+        // Kiritimati is UTC+14: at 12:00 UTC on 10 January it is already 11 January at the clinic.
+        await Company.collection.updateOne({_id: clinicA}, {$set: {timezone: "Pacific/Kiritimati"}});
+        await TreatmentPlan.updateOne({_id: new ObjectId(id)}, {$set: {validUntil: "2027-01-10"}});
+        expect(await expirePlans(clinicA, new Date("2027-01-10T12:00:00.000Z"))).toBe(1);
+        expect((await TreatmentPlan.findById(id))!.status).toBe("expired");
+        await Company.collection.updateOne({_id: clinicA}, {$unset: {timezone: ""}});
+    }));
+
     it("refuses a quote of a clinic the platform suspended since, and hands it nothing (DT-15)", () => acrossCompanies(async () => {
         const {atA} = await requestToBoth();
         const id = await sentPlan(staffA, atA);

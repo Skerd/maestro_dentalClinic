@@ -362,6 +362,8 @@ export const clinicConfigEditFormView: ViewConfig = {
                                 name: "retentionMonths",
                                 widget: "#Input",
                                 label: "form.retentionMonthsLabel",
+                                // What the setting clears, and what it keeps (D208, DS-41).
+                                description: "form.retentionMonthsDescription",
                                 placeholder: "form.retentionMonthsPlaceholder",
                                 required: true,
                                 widgetProps: {

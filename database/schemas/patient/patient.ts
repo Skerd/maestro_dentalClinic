@@ -39,7 +39,8 @@ export interface IPatient extends Document, IOwnershipPluginFields, ISoftDeleteP
     number: string;
     firstName: string;
     lastName: string;
-    dateOfBirth?: Date;
+    /** "YYYY-MM-DD" (GLB-09). */
+    dateOfBirth?: string;
     sex?: PatientSex;
     email?: string;
     phone?: string;
@@ -61,7 +62,7 @@ const PatientSchema = new Schema<IPatient>(
         number: {type: SchemaTypes.String, required: true, immutable: true, permissions: NoWritePermission},
         firstName: {type: SchemaTypes.String, required: true, trim: true, minlength: 1, maxlength: PATIENT_NAME_MAX},
         lastName: {type: SchemaTypes.String, required: true, trim: true, minlength: 1, maxlength: PATIENT_NAME_MAX},
-        dateOfBirth: {type: SchemaTypes.Date, dynamicTableConfiguration: {visible: false}},
+        dateOfBirth: {type: SchemaTypes.String, dynamicTableConfiguration: {visible: false}},
         sex: {type: SchemaTypes.String, enum: PATIENT_SEXES, dynamicTableConfiguration: {visible: false}},
         email: {type: SchemaTypes.String, trim: true, lowercase: true},
         phone: {type: SchemaTypes.String, trim: true, maxlength: PATIENT_PHONE_MAX},

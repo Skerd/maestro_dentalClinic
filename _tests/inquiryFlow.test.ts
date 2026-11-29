@@ -258,6 +258,8 @@ describe("working the request at a clinic", {timeout: 60000}, () => {
         const declined = await asClinic(staffB, "/decline", {_id: atB!._id.toString(), reason: "We do not place implants."});
         expect(declined.body.status).toBe("declined");
         expect((await Media.findById(opg._id))!.sharedWithCompanies.map(String)).toEqual([clinicA.toString()]);
+        // Nor does it keep the file names on its request (DT-35).
+        expect((await asClinic(staffB, "/single", {_id: atB!._id.toString()})).body.files).toBeUndefined();
         expect(mail.sent.at(-1)).toMatchObject({kind: "declined"});
         expect((await asClinic(staffB, "/requestInfo", {_id: atB!._id.toString(), kinds: ["cbct"]})).body.error_code).toBe("inquiry_invalid_status");
     }));

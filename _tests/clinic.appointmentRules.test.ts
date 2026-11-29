@@ -579,6 +579,43 @@ describe("the patient's side (dental Round 5)", {timeout: 60000}, () => {
     }));
 });
 
+describe("correctness (dental Round 6)", {timeout: 60000}, () => {
+    it("refuses switching the clinic currency while treatments have prices, which would relabel them (DS-38)", () => asCompany(async () => {
+        const config = await ClinicConfig.findOne({company: companyId});
+        const required = ["slotIntervalMinutes", "minNoticeHours", "maxAdvanceDays", "cancellationDeadlineHours", "rescheduleDeadlineHours",
+            "noShowGraceMinutes", "reminderHoursBefore", "retentionMonths", "responseTargetHours", "quoteValidityDays"] as const;
+        const form = {_id: config!._id.toString(), ...Object.fromEntries(required.map((field) => [field, config![field]]))};
+        const euro = await Currency.create({name: "Euro", symbol: "€", abbreviation: "EUR", decimalPlaces: 2, company: companyId});
+        const save = (currency: string) => request(app).patch("/api/dentalClinic/clinicConfig").set(callerHeader(admin)).send({...form, currency});
+
+        // The Check-up costs CHF 120.
+        const refused = await save(euro._id.toString());
+        expect(refused.body.error_code).toBe("clinic_currency_change_with_prices");
+        expect(refused.body.message).toContain("1");
+        // Saving with the same currency is fine.
+        expect((await save(String(config!.currency))).status).toBe(200);
+
+        await ClinicService.updateOne({_id: new ObjectId(serviceId)}, {$set: {priceType: "on_request"}});
+        expect((await save(euro._id.toString())).status).toBe(200);
+        expect(String((await ClinicConfig.findOne({company: companyId}))!.currency)).toBe(euro._id.toString());
+    }));
+
+    it("shows staff picking a treatment how long it takes (LV-04)", () => asCompany(async () => {
+        const options = await request(app).post("/api/dentalClinic/clinicService/select").set(callerHeader(admin)).send({page: 1, limit: 10});
+        expect(options.body.data).toEqual([expect.objectContaining({value: serviceId, label: "Check-up · 30 min"})]);
+    }));
+
+    it("tells staff of each review a patient writes (DS-44)", () => asCompany(async () => {
+        await ClinicConfig.updateOne({company: companyId}, {$set: {notifyUsers: [new ObjectId(admin.userId)]}});
+        const {body} = await book();
+        await Appointment.updateOne({}, {$set: {status: "completed"}});
+        alerts.length = 0;
+        const reviewed = await manage("/review", {token: body.data.manageToken, rating: 5, comment: "Gentle and quick."});
+        expect(reviewed.status).toBe(200);
+        expect(alerts.map((alert) => alert.code)).toEqual(["CLINIC_REVIEW_NEW"]);
+    }));
+});
+
 describe("changes that would strand bookings still to come (dental Round 2)", {timeout: 60000}, () => {
     const remove = (id: string) => request(app).delete("/api/dentalClinic/appointment").set(callerHeader(admin)).send({_id: id});
     const post = (path: string, body: Record<string, unknown>) => request(app).post(path).set(callerHeader(admin)).send(body);

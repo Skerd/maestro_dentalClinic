@@ -66,3 +66,16 @@ describe("the patient folder as a hub (P8.5)", () => {
         for (const key of ["inquiries", "appointments", "plans", "trips", "balanceDue"]) expect(limited.body).not.toHaveProperty(key);
     }));
 });
+
+describe("a patient's date of birth (DS-40)", () => {
+    it("is a calendar day, kept and returned as it was typed, and never one in the future", () => asClinic(async () => {
+        const create = (dateOfBirth: string) => request(app).put("/api/dentalClinic/patient").set(callerHeader(frontDesk)).send({
+            firstName: "Arta", lastName: "Hoxha", preferredLanguage: "sq-AL", source: "phone", dateOfBirth,
+        });
+        const created = await create("1980-04-12");
+        expect(created.status).toBe(200);
+        expect((await Patient.collection.findOne({_id: new ObjectId(created.body._id)}))!.dateOfBirth).toBe("1980-04-12");
+        expect((await single(frontDesk, created.body._id)).body.dateOfBirth).toBe("1980-04-12");
+        expect((await create("2999-01-01")).status).toBe(400);
+    }));
+});

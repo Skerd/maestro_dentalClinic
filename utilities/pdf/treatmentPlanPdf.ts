@@ -1,7 +1,8 @@
 import * as path from "path";
 import {PDFDocument} from "pdf-lib";
 import {loadEmailStrings} from "@coreModule/utilities/emails/emailLocale";
-import {PDF_COLORS, PDF_PAGE as PAGE, PdfWriter, embedStandardFonts, pdfMoney as money, wrapPdfText as wrap} from "@coreModule/utilities/pdf/pdfWriter";
+import {PDF_COLORS, PDF_PAGE as PAGE, PdfWriter, embedStandardFonts, pdfMoney, wrapPdfText as wrap} from "@coreModule/utilities/pdf/pdfWriter";
+import {DEFAULT_DECIMAL_PLACES} from "armonia/src/modules/core/helpers/money";
 import type {TreatmentPlan} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/treatmentPlan/treatmentPlan.dto";
 
 const LOCALES_ROOT = path.join(__dirname, "static", "locales");
@@ -31,6 +32,9 @@ export async function generateTreatmentPlanPdf({plan, clinicName, patientName, l
     const fonts = await embedStandardFonts(doc);
     const w = new PdfWriter(doc, fonts);
     const currency = plan.currency?.abbreviation;
+    // Amounts at the currency's own precision (GLB-08, DT-23).
+    const decimals = plan.currency?.decimalPlaces ?? DEFAULT_DECIMAL_PLACES;
+    const money = (amount: number, code?: string) => pdfMoney(amount, code, decimals);
 
     w.text(clinicName, {size: 18, bold: true, color: PDF_COLORS.primary});
     w.gap(20);
@@ -41,7 +45,9 @@ export async function generateTreatmentPlanPdf({plan, clinicName, patientName, l
         w.gap(14);
     }
     if (plan.validUntil) {
-        w.text(`${loc.validUntil ?? "Valid until"}: ${plan.validUntil}`);
+        // A calendar day in the patient's language, not the stored "2026-12-28" (GLB-09, DT-22).
+        const validUntil = new Intl.DateTimeFormat(languageCode, {timeZone: "UTC", dateStyle: "long"}).format(new Date(`${plan.validUntil}T00:00:00Z`));
+        w.text(`${loc.validUntil ?? "Valid until"}: ${validUntil}`);
         w.gap(14);
     }
     w.gap(6);
@@ -87,7 +93,8 @@ export async function generateTreatmentPlanPdf({plan, clinicName, patientName, l
     if (plan.totals.discount) {
         w.text(`${loc.subtotal ?? "Subtotal"}: ${money(plan.totals.subtotal, currency)}`);
         w.gap(13);
-        w.text(`${loc.discount ?? "Discount"}: −${money(plan.totals.discount, currency)}`);
+        // A plain hyphen: the standard PDF fonts have no minus sign and printed "?" (DT-23).
+        w.text(`${loc.discount ?? "Discount"}: -${money(plan.totals.discount, currency)}`);
         w.gap(13);
     }
     w.text(`${loc.total ?? "Total"}: ${money(plan.totals.total, currency)}`, {size: 12, bold: true});

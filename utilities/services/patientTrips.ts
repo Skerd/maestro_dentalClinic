@@ -2,6 +2,7 @@ import {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
 import {localDateOf} from "@coreModule/utilities/time/timeWindows";
+import {companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {type IPatientTrip} from "@dentalClinicModule/database/schemas/patientTrip/patientTrip";
 import type {ClinicCtx} from "./appointmentBooking";
 import {notifyInquiryPatient, notifyInquiryStaff} from "./inquiryNotify";
@@ -55,7 +56,8 @@ export async function assertTripFits(companyId: ObjectId, input: TripInput, ctx:
     const gapDays = plan.phases[input.phase - 1].minGapDaysAfterPrevious ?? 0;
     const earliest = new Date(previous.departureAt.getTime() + gapDays * DAY);
     if (input.arrivalAt < earliest) {
-        throw apiValidationException("patient_trip_too_early", "", null, languageCode, [localDateOf(earliest, "UTC"), String(gapDays)]);
+        // The date the patient may arrive from, on the clinic's calendar (GLB-09, DT-20).
+        throw apiValidationException("patient_trip_too_early", "", null, languageCode, [localDateOf(earliest, await companyTimeZoneOf(companyId, {session})), String(gapDays)]);
     }
 }
 

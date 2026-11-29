@@ -1,3 +1,4 @@
+import {INQUIRY_RELEASED_STATUSES} from "armonia/src/modules/dentalClinic/constants";
 import type {IClinicInquiry} from "@dentalClinicModule/database/schemas/clinicInquiry/clinicInquiry";
 import type {ClinicInquiry} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicInquiry/clinicInquiry.dto";
 import type {CountrySimple} from "armonia/src/modules/core/dto/country.dto";
@@ -62,7 +63,8 @@ export function clinicInquiryToDTO(inquiry: IClinicInquiry): ClinicInquiry {
         travelTo: inquiry.travelTo,
         budget: inquiry.budget,
         budgetCurrency: mapSnippet<CurrencySimple>()(inquiry.budgetCurrency, CurrencySimpleSnippet),
-        files: inquiry.files?.length ? inquiry.files.map(mapMedia).filter((media) => media !== undefined) : undefined,
+        // A clinic that gave the files back does not keep their names either (DT-35).
+        files: inquiry.files?.length && !INQUIRY_RELEASED_STATUSES.includes(inquiry.status) ? inquiry.files.map(mapMedia).filter((media) => media !== undefined) : undefined,
         // Subdocuments are copied field by field: spreading one would copy Mongoose's internal state.
         infoRequests: (inquiry.infoRequests ?? []).map(({kind, note, requestedAt, fulfilledAt}) => ({
             kind,

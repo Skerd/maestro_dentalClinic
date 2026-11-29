@@ -9,7 +9,7 @@ const PATIENTS = ["Patients"];
 const REQUESTS = ["Clinicinquiries", "Clinicmessages"];
 const PLANS = ["Treatmentplans"];
 const TRIPS = ["Patienttrips"];
-/** Patients' reviews: whoever works the front desk publishes them, as a rental counter does (D178). */
+/** Patients' reviews (D178): patients write them and they show at once, so the front desk only reads them (DS-43). */
 const REVIEWS = ["Clinicreviews"];
 /** Medical history and the X-rays/photos of a request (SEC-06): only for the roles that treat or quote. */
 const HEALTH = [...PATIENTS, ...REQUESTS];
@@ -48,7 +48,7 @@ export const dentalClinicDefaultRoles: DefaultRoleDefinition[] = [
     clinicRole(
         "Receptionist",
         "clinic_receptionist",
-        "Works the front desk: books, moves, confirms and cancels appointments, keeps patient folders and trips (arrivals, airport pickups) up to date, enters time off and publishes patients' reviews. Cannot change treatments, the team or settings, and does not see medical histories, X-rays or photos.",
+        "Works the front desk: books, moves, confirms and cancels appointments, keeps patient folders and trips (arrivals, airport pickups) up to date, enters time off and reads patients' reviews. Cannot change treatments, the team or settings, and does not see medical histories, X-rays or photos.",
         [...APPOINTMENTS, ...TIME_OFF, ...PATIENTS, ...TRIPS, ...REVIEWS],
         [...CATALOGUE, ...REQUESTS, ...PLANS],
     ),

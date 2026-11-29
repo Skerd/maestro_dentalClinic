@@ -1,5 +1,6 @@
 import * as crypto from "crypto";
 import {Readable} from "stream";
+import type {ClientSession} from "mongoose";
 import {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
@@ -7,7 +8,8 @@ import {runAfterCommit} from "@coreModule/utilities/middlewares/transactionUtils
 import {getGridFSStorage} from "@coreModule/utilities/gridfs/gridfsStorage";
 import {readMediaStream} from "@coreModule/utilities/media/serveMedia";
 import {sealMediaFileStream} from "@coreModule/utilities/security/healthDataCrypto";
-import {localDateOf} from "@coreModule/utilities/time/timeWindows";
+import {addLocalDays, localDateOf} from "@coreModule/utilities/time/timeWindows";
+import {companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {FDI_TEETH, type DepositType, type TreatmentPlanAcceptanceChannel} from "armonia/src/modules/dentalClinic/constants";
 import type {TreatmentPlanTimelineEvent} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/treatmentPlan/treatmentPlan.dto";
 import {type IClinicInquiry} from "@dentalClinicModule/database/schemas/clinicInquiry/clinicInquiry";
@@ -25,8 +27,10 @@ import {clinicInquiryService} from "@dentalClinicModule/database/schemas/clinicI
 import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
 import {mediaService} from "@coreModule/database/schemas/media/media.service";
 import {companyService} from "@coreModule/database/schemas/company/company.service";
-const DAY = 24 * 3600 * 1000;
-const UTC = "UTC";
+/** The quote's calendar day on the clinic's clock: validity ends at the clinic's midnight, not UTC's (GLB-09, DT-20). */
+async function clinicToday(companyId: ObjectId | undefined, now: Date, session?: ClientSession | null): Promise<string> {
+    return localDateOf(now, companyId ? await companyTimeZoneOf(companyId, {session}) : "UTC");
+}
 
 type Actor = {userId?: string | ObjectId; now?: Date};
 
@@ -110,8 +114,9 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
     if (plan.status !== "draft") throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
     const now = actor.now ?? new Date();
     // A quote sent already out of date would show Accept until the night's expiry run (DT-21).
-    if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_valid_until_past", "", null, ctx.languageCode);
     const companyId = nestedEntityToRef(plan.company);
+    const today = await clinicToday(companyId, now, ctx.session);
+    if (plan.validUntil && plan.validUntil < today) throw apiValidationException("treatment_plan_valid_until_past", "", null, ctx.languageCode);
     let inquiry: IClinicInquiry | null = null;
     const inquiryId = nestedEntityToRef(plan.inquiry);
     if (inquiryId) {
@@ -123,7 +128,7 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
 
     if (!plan.validUntil) {
         const config = await clinicConfigService.findForCompany(companyId, {languageCode: ctx.languageCode, session: ctx.session});
-        plan.validUntil = localDateOf(new Date(now.getTime() + (config?.quoteValidityDays ?? 30) * DAY), UTC);
+        plan.validUntil = addLocalDays(today, config?.quoteValidityDays ?? 30);
     }
     plan.status = "sent";
     plan.sentAt = now;
@@ -279,7 +284,7 @@ export async function acceptPlan(
     if (plan.status !== "sent" || (!isOpenInquiry(inquiry) && inquiry.status !== "converted")) {
         throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
     }
-    if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
+    if (plan.validUntil && plan.validUntil < await clinicToday(nestedEntityToRef(plan.company), now, ctx.session)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
     await assertClinicStillListed(inquiryCompanyId(inquiry), ctx);
     if (inquiry.status === "converted") {
         await acceptAtChosenClinic(plan, inquiry, {name: input.signedName.trim(), at: now, ip: input.ip, userAgent: input.userAgent, userId: input.accountId}, ctx);
@@ -366,8 +371,8 @@ export async function acceptPlanAtClinic(
 ): Promise<void> {
     const now = input.now ?? new Date();
     if (plan.status !== "sent") throw apiValidationException("treatment_plan_invalid_status", "", null, ctx.languageCode);
-    if (plan.validUntil && plan.validUntil < localDateOf(now, UTC)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
     const companyId = nestedEntityToRef(plan.company);
+    if (plan.validUntil && plan.validUntil < await clinicToday(companyId, now, ctx.session)) throw apiValidationException("treatment_plan_expired", "", null, ctx.languageCode);
     const inquiryId = nestedEntityToRef(plan.inquiry);
     const inquiry = inquiryId ? await clinicInquiryService.findOne({_id: inquiryId, company: companyId, deletedAt: null}, {session: ctx.session}) : null;
     // Choosing among several clinics is the patient's; once they chose this one, staff may record a yes for it too.
@@ -430,7 +435,8 @@ const EXPIRY_REMINDER_DAYS = 3;
  * given in person has no case on the portal. The reminder is claimed on the quote first, so two runs send it once.
  */
 export async function remindExpiringPlans(companyId: ObjectId, languageCode: string, now: Date = new Date()): Promise<number> {
-    const soon = {$gte: localDateOf(now, UTC), $lte: localDateOf(new Date(now.getTime() + EXPIRY_REMINDER_DAYS * DAY), UTC)};
+    const today = await clinicToday(companyId, now);
+    const soon = {$gte: today, $lte: addLocalDays(today, EXPIRY_REMINDER_DAYS)};
     const plans = await treatmentPlanService.find({company: companyId, status: "sent", deletedAt: null, inquiry: {$ne: null}, validUntil: soon, "timeline.event": {$ne: "expiry_reminded"}});
     let reminded = 0;
     for (const plan of plans) {
@@ -449,7 +455,7 @@ export async function remindExpiringPlans(companyId: ObjectId, languageCode: str
 
 /** Sent quotes past their last day can no longer be accepted. */
 export async function expirePlans(companyId: ObjectId, now: Date = new Date()): Promise<number> {
-    const today = localDateOf(now, UTC);
+    const today = await clinicToday(companyId, now);
     const result = await treatmentPlanService.updateMany({company: companyId, status: "sent", validUntil: {$lt: today}, deletedAt: null}, {$set: {status: "expired"}, $push: {timeline: {event: "expired", at: now}}});
     return result.modifiedCount;
 }
