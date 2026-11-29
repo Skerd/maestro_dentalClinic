@@ -34,7 +34,7 @@ export async function generateTreatmentPlanPdf({plan, clinicName, patientName, l
     const currency = plan.currency?.abbreviation;
     // Amounts at the currency's own precision (GLB-08, DT-23).
     const decimals = plan.currency?.decimalPlaces ?? DEFAULT_DECIMAL_PLACES;
-    const money = (amount: number, code?: string) => pdfMoney(amount, code, decimals);
+    const money = (amount: number, code?: string) => pdfMoney(amount, code, decimals, languageCode);
 
     w.text(clinicName, {size: 18, bold: true, color: PDF_COLORS.primary});
     w.gap(20);
