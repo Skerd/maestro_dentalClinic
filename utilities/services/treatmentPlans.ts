@@ -1,3 +1,4 @@
+import {saveAs} from "./saveAs";
 import * as crypto from "crypto";
 import {Readable} from "stream";
 import type {ClientSession} from "mongoose";
@@ -133,7 +134,7 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
     plan.status = "sent";
     plan.sentAt = now;
     record(plan, "sent", {...actor, now});
-    await plan.save({session: ctx.session});
+    await saveAs(plan, ctx);
 
     const replaced = nestedEntityToRef(plan.supersedes);
     if (replaced) {
@@ -145,7 +146,7 @@ export async function sendPlan(plan: ITreatmentPlan, actor: Actor, ctx: ClinicCt
         markResponded(inquiry, now);
         inquiry.unreadForPatient += 1;
         inquiry.timeline.push({event: "quoted", at: now, by: byOf(actor.userId), note: plan.number});
-        await inquiry.save({session: ctx.session});
+        await saveAs(inquiry, ctx);
         await notifyInquiryPatient("quoteReceived", inquiry, {}, ctx);
     }
 }
@@ -246,7 +247,7 @@ async function acceptAtChosenClinic(
     if (patientId) plan.set("patient", patientId);
     plan.acceptance = {...signed, at, contentHash: planContentHash(plan), ...(channel ? {acceptedBy: new ObjectId(String(userId)), channel} : {})};
     record(plan, "accepted", {userId, now: at});
-    await plan.save({session: ctx.session});
+    await saveAs(plan, ctx);
     await treatmentPlanService.updateMany(
         {inquiry: inquiry._id, _id: {$ne: plan._id}, status: {$in: ["sent", "draft"]}},
         {$set: {status: "rejected"}, $push: {timeline: {event: "rejected", at, note: plan.number}}},
@@ -312,7 +313,7 @@ export async function acceptPlan(
         other.closeReason = "patient_chose_another_clinic";
         other.timeline.push({event: "lost", at: now, note: "patient_chose_another_clinic"});
         await releaseClinicAccess(other, ctx);
-        await other.save({session: ctx.session});
+        await saveAs(other, ctx);
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_CHOSE_ANOTHER_CLINIC, other, ctx);
     }
 
@@ -337,14 +338,14 @@ export async function acceptPlan(
     );
     await keepMedicalHistory(patient, inquiry.medicalHistory, ctx);
     plan.set("patient", patient._id);
-    await plan.save({session: ctx.session});
+    await saveAs(plan, ctx);
 
     inquiry.contactShared = true;
     inquiry.set("patient", patient._id);
     inquiry.status = "converted";
     inquiry.closedAt = now;
     inquiry.timeline.push({event: "converted", at: now, by: input.accountId, note: plan.number});
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
 
     await notifyInquiryStaff(NotificationEventCodes.PLAN_ACCEPTED, inquiry, ctx);
     await notifyInquiryPatient("planAccepted", inquiry, {}, ctx);
@@ -407,7 +408,7 @@ export async function acceptPlanAtClinic(
     if (patientId) plan.set("patient", patientId);
     plan.acceptance = {name, at: now, contentHash: planContentHash(plan), acceptedBy: new ObjectId(String(input.userId)), channel: input.channel};
     record(plan, "accepted", {userId: input.userId, now});
-    await plan.save({session: ctx.session});
+    await saveAs(plan, ctx);
 
     if (inquiry) {
         await treatmentPlanService.updateMany(
@@ -420,7 +421,7 @@ export async function acceptPlanAtClinic(
             inquiry.status = "converted";
             inquiry.closedAt = now;
             inquiry.timeline.push({event: "converted", at: now, by: new ObjectId(String(input.userId)), note: plan.number});
-            await inquiry.save({session: ctx.session});
+            await saveAs(inquiry, ctx);
         }
         await notifyInquiryStaff(NotificationEventCodes.PLAN_ACCEPTED, inquiry, ctx);
     }

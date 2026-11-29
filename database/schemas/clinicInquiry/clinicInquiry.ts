@@ -59,6 +59,8 @@ export interface IClinicInquiry extends Document, IOwnershipPluginFields, ISoftD
     number: string;
     /** Shared by the inquiries one portal request opened at several clinics. */
     requestGroup?: string;
+    /** Sent from this clinic's own site, not the portal: its emails link back there (TD-B296). */
+    sentFromSite?: boolean;
     /** The patient's portal account. */
     account?: IUser;
     source: PatientSource;
@@ -99,6 +101,7 @@ const ClinicInquirySchema = new Schema<IClinicInquiry>(
     {
         number: {type: SchemaTypes.String, required: true, immutable: true, permissions: NoWritePermission},
         requestGroup: {type: SchemaTypes.String, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
+        sentFromSite: {type: SchemaTypes.Boolean, immutable: true, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, filterable: false}},
         account: {
             type: SchemaTypes.ObjectId,
             ref: "User",
@@ -215,8 +218,8 @@ const ClinicInquirySchema = new Schema<IClinicInquiry>(
         },
         firstResponseAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, cellType: COLUMN_TYPE.DATETIME}},
         lastMessageAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {cellType: COLUMN_TYPE.DATETIME}},
-        unreadForClinic: {type: SchemaTypes.Number, default: 0, permissions: NoWritePermission},
-        unreadForPatient: {type: SchemaTypes.Number, default: 0, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
+        unreadForClinic: {type: SchemaTypes.Number, audit: false, default: 0, permissions: NoWritePermission},
+        unreadForPatient: {type: SchemaTypes.Number, audit: false, default: 0, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         slaAlertedAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         closedAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, cellType: COLUMN_TYPE.DATETIME}},
         closeReason: {type: SchemaTypes.String, maxlength: INQUIRY_REASON_MAX, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},

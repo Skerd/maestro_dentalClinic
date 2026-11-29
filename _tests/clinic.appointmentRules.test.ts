@@ -54,6 +54,9 @@ import * as locationRoute from "@dentalClinicModule/api/dentalClinic/private/cli
 import * as serviceRoute from "@dentalClinicModule/api/dentalClinic/private/clinicService";
 import * as practitionerRoute from "@dentalClinicModule/api/dentalClinic/private/practitioner";
 import * as configRoute from "@dentalClinicModule/api/dentalClinic/private/clinicConfig";
+import * as patientRoute from "@dentalClinicModule/api/dentalClinic/private/patient";
+import {generateRecordAccessToken} from "@coreModule/utilities/security/recordAccessToken";
+import {MEDICAL_HISTORY_QUESTIONS} from "armonia/src/modules/dentalClinic/constants";
 import {runPendingAppointmentFollowUp} from "@dentalClinicModule/utilities/cronJobs/pendingAppointmentJob";
 import {runAppointmentsToCloseAlert} from "@dentalClinicModule/utilities/cronJobs/appointmentsToCloseJob";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
@@ -68,7 +71,7 @@ const companyId = new ObjectId();
 const otherCompanyId = new ObjectId();
 /** The tests act on this company's data, as its requests and jobs do (D16). */
 const asCompany = <T>(fn: () => PromiseLike<T>): Promise<T> => withTenant(companyId, fn);
-const app = appFor([appointmentRoute, clinicDayRoute, myAppointmentRoute, scheduleExceptionRoute, storefrontRoute, locationRoute, serviceRoute, practitionerRoute, configRoute].map((route) => ({...route, module: "dentalClinic"})));
+const app = appFor([appointmentRoute, clinicDayRoute, myAppointmentRoute, scheduleExceptionRoute, storefrontRoute, locationRoute, serviceRoute, practitionerRoute, configRoute, patientRoute].map((route) => ({...route, module: "dentalClinic"})));
 
 const ZURICH = "Europe/Zurich";
 const HOUR = 3600 * 1000;
@@ -127,7 +130,7 @@ async function instantOf(date: string, time: string): Promise<string> {
 beforeAll(async () => {
     await connectTestDatabase();
     await Promise.all([Appointment, Practitioner, ClinicConfig, Patient, ScheduleException].map((model) => model.init()));
-    const permissions = allPermissionTags([Appointment, ScheduleException, ClinicLocation, ClinicService, Practitioner, ClinicConfig]);
+    const permissions = allPermissionTags([Appointment, ScheduleException, ClinicLocation, ClinicService, Practitioner, ClinicConfig, Patient]);
     admin = {userId: new ObjectId().toString(), companyId: companyId.toString(), isAdmin: true, permissions};
     outsider = {...admin, companyId: otherCompanyId.toString()};
     // A signed-in patient: the signup role has no collection permission, only their own appointments.
@@ -613,6 +616,55 @@ describe("correctness (dental Round 6)", {timeout: 60000}, () => {
         const reviewed = await manage("/review", {token: body.data.manageToken, rating: 5, comment: "Gentle and quick."});
         expect(reviewed.status).toBe(200);
         expect(alerts.map((alert) => alert.code)).toEqual(["CLINIC_REVIEW_NEW"]);
+    }));
+});
+
+describe("staff booking outside the hours (TD-B294)", {timeout: 60000}, () => {
+    it("books an emergency outside the dentist's hours on purpose, never over another visit", () => asCompany(async () => {
+        // Dr. Ana works 08:00 to 12:00.
+        expect((await staffBook({time: "19:00"})).body.error_code).toBe("appointment_slot_unavailable");
+        const emergency = await staffBook({time: "19:00", outsideHours: true});
+        expect(emergency.status).toBe(200);
+        expect(mail.sent.map((message) => message.kind)).toEqual(["confirmed"]);
+        expect((await staffBook({time: "19:15", outsideHours: true, patient: {...patient, email: "bob@example.com"}})).body.error_code).toBe("appointment_slot_unavailable");
+    }));
+
+    it("records a visit afterwards: confirmed, no email, waiting under To close (D209)", () => asCompany(async () => {
+        const yesterday = addLocalDays(localDateOf(new Date(), ZURICH), -1);
+        expect((await staffBook({date: yesterday, time: "10:00"})).body.error_code).toBe("appointment_in_past");
+        const recorded = await staffBook({date: yesterday, time: "10:00", outsideHours: true});
+        expect(recorded.status).toBe(200);
+        expect(recorded.body.status).toBe("confirmed");
+        expect(mail.sent).toEqual([]);
+        const toClose = await request(app).post("/api/dentalClinic/appointment").set(callerHeader(admin)).send({limit: 10, offset: 0, when: "toClose"});
+        expect(toClose.body.data.map((row: {_id: string}) => row._id)).toEqual([recorded.body._id]);
+    }));
+});
+
+describe("the medical history questionnaire by email (TD-B295)", {timeout: 60000}, () => {
+    const answers = MEDICAL_HISTORY_QUESTIONS.map((question) => ({question, answer: "no"}));
+    const linkFor = (patientId: ObjectId, version: number) => generateRecordAccessToken({purpose: "patientHistory", companyId, recordId: patientId, version});
+    const storefront = (path: string, body: Record<string, unknown>) => request(app).post(`/api/dentalClinic/clinicStorefront${path}`).set(callerHeader(admin)).send(body);
+
+    it("emails a link that opens once, saves to the folder, and stops after use or a newer link", () => asCompany(async () => {
+        const noEmail = await Patient.create({company: companyId, number: "PT-8", firstName: "Besa", lastName: "Leka", preferredLanguage: "sq-AL", source: "other"});
+        const send = (id: ObjectId) => request(app).post("/api/dentalClinic/patient/sendMedicalHistoryLink").set(callerHeader(admin)).send({_id: id.toString()});
+        expect((await send(noEmail._id)).body.error_code).toBe("patient_history_link_no_email");
+
+        const folder = await Patient.create({company: companyId, number: "PT-9", firstName: "Besa", lastName: "Leka", email: "besa@example.com", preferredLanguage: "sq-AL", source: "other"});
+        expect((await send(folder._id)).status).toBe(200);
+        expect((await send(folder._id)).status).toBe(200);
+        // The first link was replaced by the second.
+        expect((await storefront("/medicalHistory/open", {token: linkFor(folder._id, 1)})).body.error_code).toBe("link_no_longer_valid");
+        const token = linkFor(folder._id, 2);
+        // It names the patient and the clinic, and nothing they answered before.
+        expect((await storefront("/medicalHistory/open", {token})).body.data).toEqual({firstName: "Besa", clinicName: "Smile Clinic"});
+
+        expect((await storefront("/medicalHistory", {token, answers, signedName: "Besa Leka"})).status).toBe(200);
+        const saved = (await Patient.findById(folder._id))!;
+        expect(saved.medicalHistory?.signedName).toBe("Besa Leka");
+        expect(saved.medicalHistory?.answers).toHaveLength(MEDICAL_HISTORY_QUESTIONS.length);
+        expect((await storefront("/medicalHistory", {token, answers, signedName: "Someone Else"})).body.error_code).toBe("link_no_longer_valid");
     }));
 });
 

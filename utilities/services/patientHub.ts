@@ -73,3 +73,35 @@ export async function patientHub(patientId: ObjectId, ctx: HubCtx): Promise<Pati
     if (inquiries) hub.inquiries = clinicInquiriesToDTO(inquiries);
     return hub;
 }
+
+/**
+ * What a folder card shows at a glance (TD-F176): each patient's next visit and how many quotes wait for their answer.
+ * Read like the hub: only when the caller may read appointments or quotes, and appointments in a linked dentist's scope.
+ */
+export async function patientListFacts(patientIds: ObjectId[], ctx: HubCtx): Promise<Map<string, Pick<Patient, "nextVisitAt" | "openQuotes">>> {
+    const facts = new Map<string, Pick<Patient, "nextVisitAt" | "openQuotes">>();
+    if (!patientIds.length) return facts;
+    const now = ctx.now ?? new Date();
+    const fact = (id: unknown) => {
+        const key = String(id);
+        if (!facts.has(key)) facts.set(key, {});
+        return facts.get(key)!;
+    };
+    const [visits, quotes] = await Promise.all([
+        readableListFetch(Appointment, ctx)
+            ? appointmentScopeFilter(ctx.companyId, ctx.actionUserCtx).then((scope) => Appointment.aggregate<{_id: ObjectId; next: Date}>([
+                {$match: {company: ctx.companyId, deletedAt: null, ...scope, patientRecord: {$in: patientIds}, startAt: {$gt: now}, status: {$in: [...APPOINTMENT_BLOCKING_STATUSES]}}},
+                {$group: {_id: "$patientRecord", next: {$min: "$startAt"}}},
+            ]))
+            : [],
+        readableListFetch(TreatmentPlan, ctx)
+            ? TreatmentPlan.aggregate<{_id: ObjectId; count: number}>([
+                {$match: {company: ctx.companyId, deletedAt: null, patient: {$in: patientIds}, status: "sent"}},
+                {$group: {_id: "$patient", count: {$sum: 1}}},
+            ])
+            : [],
+    ]);
+    for (const visit of visits) fact(visit._id).nextVisitAt = visit.next.toISOString();
+    for (const quote of quotes) fact(quote._id).openQuotes = quote.count;
+    return facts;
+}

@@ -109,5 +109,11 @@
   "subjectTripChanged": "La tua visita è cambiata — {companyName} ({number})",
   "preheaderTripChanged": "La tua clinica ha cambiato le date o il programma del tuo soggiorno.",
   "introTripChanged": "{companyName} ha cambiato la tua visita.",
-  "closingTripChanged": "Apri la tua richiesta per vedere le nuove date prima di prenotare o cambiare voli e alloggio."
+  "closingTripChanged": "Apri la tua richiesta per vedere le nuove date prima di prenotare o cambiare voli e alloggio.",
+  "headingHistoryRequested": "La tua anamnesi, prima della visita",
+  "subjectHistoryRequested": "{companyName} ti chiede la tua anamnesi",
+  "preheaderHistoryRequested": "Alcune domande che il dentista deve sapere prima di curarti.",
+  "introHistoryRequested": "{companyName} ti chiede di rispondere ad alcune domande sulla salute prima del trattamento. Ci vogliono circa due minuti.",
+  "closingHistoryRequested": "Solo lo studio vede le tue risposte. Il link funziona una volta.",
+  "ctaHistoryRequested": "Compila il questionario"
 }

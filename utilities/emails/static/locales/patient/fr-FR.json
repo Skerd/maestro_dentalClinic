@@ -109,5 +109,11 @@
   "subjectTripChanged": "Votre visite a changé — {companyName} ({number})",
   "preheaderTripChanged": "Votre clinique a modifié les dates ou le déroulement de votre séjour.",
   "introTripChanged": "{companyName} a modifié votre visite.",
-  "closingTripChanged": "Ouvrez votre demande pour voir les nouvelles dates avant de réserver ou de modifier vos vols et votre hébergement."
+  "closingTripChanged": "Ouvrez votre demande pour voir les nouvelles dates avant de réserver ou de modifier vos vols et votre hébergement.",
+  "headingHistoryRequested": "Vos antécédents médicaux, avant votre visite",
+  "subjectHistoryRequested": "{companyName} vous demande vos antécédents médicaux",
+  "preheaderHistoryRequested": "Quelques questions dont votre dentiste a besoin avant de vous soigner.",
+  "introHistoryRequested": "{companyName} vous demande de répondre à quelques questions de santé avant votre traitement. Cela prend environ deux minutes.",
+  "closingHistoryRequested": "Seul le cabinet voit vos réponses. Le lien fonctionne une fois.",
+  "ctaHistoryRequested": "Remplir le questionnaire"
 }

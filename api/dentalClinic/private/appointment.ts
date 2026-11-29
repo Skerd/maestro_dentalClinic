@@ -105,11 +105,14 @@ export const {router} = createCrudRouter({
                 idempotencyKey: params.idempotencyKey,
                 source: "staff",
                 createdBy: ObjectId.isValid(actionUserCtx.userId) ? new ObjectId(actionUserCtx.userId) : undefined,
+                outsideHours: params.outsideHours === true,
             },
             ctx,
         );
     },
     afterCreate: async (created, {session, languageCode}: any) => {
+        // A visit recorded after it happened is not announced to the patient (D209).
+        if (created.startAt <= new Date()) return;
         await notifyPatient("confirmed", created, {session, languageCode});
     },
     buildUpdateData: () => ({}),

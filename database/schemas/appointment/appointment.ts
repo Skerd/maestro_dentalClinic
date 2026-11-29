@@ -198,7 +198,7 @@ const AppointmentSchema = new Schema<IAppointment>(
         cancelledAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, cellType: COLUMN_TYPE.DATETIME}},
         cancelledBy: {type: SchemaTypes.String, enum: APPOINTMENT_CANCELLED_BY, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         cancellationReason: {type: SchemaTypes.String, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
-        manageTokenVersion: {type: SchemaTypes.Number, default: 1, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, filterable: false}},
+        manageTokenVersion: {type: SchemaTypes.Number, audit: false, default: 1, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, filterable: false}},
         reminderSentAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
         anonymizedAt: {type: SchemaTypes.Date, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true}},
     },

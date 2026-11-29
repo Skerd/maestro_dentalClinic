@@ -176,9 +176,11 @@ export async function isStartFree(input: {
     online: boolean;
     now: Date;
     excludeAppointmentId?: ObjectId;
+    /** Staff booking outside the working hours on purpose: only a clash with another visit or time off refuses it. */
+    anyTime?: boolean;
     session?: ClientSession | null;
 }): Promise<boolean> {
-    const {companyId, practitioner, location, service, rules, start, online, now, excludeAppointmentId, session} = input;
+    const {companyId, practitioner, location, service, rules, start, online, now, excludeAppointmentId, anyTime, session} = input;
     const day = localDayInterval(localDateOf(start, location.timezone), location.timezone);
     const busyMap = await busyIntervals({
         companyId,
@@ -191,6 +193,10 @@ export async function isStartFree(input: {
     const work = workingIntervals(practitioner, location, day);
     const busy = busyMap.get(String(practitioner._id)) ?? [];
     if (online) return slotStarts(work, busy, service, rules, now).some((slot) => slot.getTime() === start.getTime());
+    if (anyTime) {
+        const blocked = blockedWindow(start, service);
+        return !busy.some((interval) => overlaps(interval, blocked));
+    }
     return fitsWorkingTime(start, work, busy, service);
 }
 

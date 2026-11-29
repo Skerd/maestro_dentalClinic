@@ -62,6 +62,7 @@ import ClinicInquiry from "@dentalClinicModule/database/schemas/clinicInquiry/cl
 import ClinicMessage from "@dentalClinicModule/database/schemas/clinicMessage/clinicMessage";
 import Patient from "@dentalClinicModule/database/schemas/patient/patient";
 import {asCrossTenant} from "@coreModule/utilities/endpoints/tenantScope";
+import AuditLog from "@coreModule/database/schemas/auditLog/auditLog";
 import User from "@coreModule/database/schemas/user/user";
 import * as auditLogRoute from "@coreModule/api/auxiliary/private/auditLog";
 import {registerAuditTimelineMasks} from "@coreModule/domain/audit/auditTimelineMasks";
@@ -174,6 +175,16 @@ describe("choosing clinics (dental Round 5)", {timeout: 60000}, () => {
 });
 
 describe("a patient's request to several clinics", {timeout: 60000}, () => {
+    it("keeps the first country the patient gives on their account, for the next form (TD-F178, D211)", () => acrossCompanies(async () => {
+        await User.collection.updateOne({_id: accountId}, {$unset: {country: ""}});
+        const albania = new ObjectId();
+        const contactWith = (country: ObjectId) => ({firstName: "Giulia", lastName: "Bianchi", preferredLanguage: "it-IT", country: country.toString()});
+        expect((await sendRequest({contact: contactWith(albania)})).status).toBe(200);
+        expect(String((await User.collection.findOne({_id: accountId}))?.country)).toBe(albania.toString());
+        expect((await sendRequest({contact: contactWith(new ObjectId()), idempotencyKey: `key-${new ObjectId().toString()}`})).status).toBe(200);
+        expect(String((await User.collection.findOne({_id: accountId}))?.country)).toBe(albania.toString());
+    }));
+
     it("opens one inquiry per clinic, shares the X-ray with exactly those clinics, and answers a retry with the same request", () => acrossCompanies(async () => {
         const opg = await upload("opg.jpg");
         const key = `key-${new ObjectId().toString()}`;
@@ -302,6 +313,9 @@ describe("working the request at a clinic", {timeout: 60000}, () => {
         const {body} = await sendRequest();
         const atB = await ClinicInquiry.findOne({requestGroup: body.data.requestGroup, company: clinicB});
         expect((await asPatient("/withdraw", {inquiry: atB!._id.toString()})).body.data.status).toBe("withdrawn");
+        // The history names the patient who withdrew, not "System" (TD-B293).
+        const withdrawal = await AuditLog.findOne({documentId: atB!._id, action: "UPDATE", "diff.status.to": "withdrawn"}).lean();
+        expect(String(withdrawal?.actorId)).toBe(accountId.toString());
 
         const cases = await asPatient("/cases", {});
         expect(cases.body.data).toHaveLength(1);

@@ -1,3 +1,4 @@
+import {saveAs} from "./saveAs";
 import {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
@@ -65,7 +66,7 @@ export async function startInquiryReview(inquiry: IClinicInquiry, actor: Actor, 
     assertStatus(inquiry, ["new"], ctx.languageCode);
     record(inquiry, "review_started", actor);
     inquiry.status = "in_review";
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
 }
 
 /** The clinic asks for what it needs to quote (an OPG, a CBCT, photos…). */
@@ -87,7 +88,7 @@ export async function requestInquiryInfo(
     }
     markResponded(inquiry, at);
     inquiry.status = "info_requested";
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     await notifyInquiryPatient("infoRequested", inquiry, {requested: kinds, note}, ctx);
 }
 
@@ -127,7 +128,7 @@ export async function closeInquiry(
     inquiry.closedAt = at;
     inquiry.closeReason = reason;
     await releaseClinicAccess(inquiry, ctx);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     if (input.outcome === "declined") await notifyInquiryPatient("declined", inquiry, {note: reason}, ctx);
 }
 
@@ -137,7 +138,7 @@ export async function withdrawInquiry(inquiry: IClinicInquiry, actor: Actor, ctx
     inquiry.status = "withdrawn";
     inquiry.closedAt = record(inquiry, "withdrawn", actor);
     await releaseClinicAccess(inquiry, ctx);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_WITHDRAWN, inquiry, ctx);
 }
 
@@ -147,7 +148,7 @@ export async function shareInquiryContact(inquiry: IClinicInquiry, actor: Actor,
     assertStatus(inquiry, INQUIRY_OPEN_STATUSES, ctx.languageCode);
     inquiry.contactShared = true;
     record(inquiry, "contact_shared", actor);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     // The moment to call: the clinic hears at once (DT-26).
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_CONTACT_SHARED, inquiry, ctx);
 }
@@ -186,7 +187,7 @@ export async function attachInquiryFiles(
     inquiry.set("files", [...idsOf(inquiry.files), ...added]);
     // Unread counts chat messages only; new files have their own alert and history line (LV-17).
     await fulfilInfoRequests(inquiry, fulfils, record(inquiry, "files_added", input), ctx);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     await notifyInquiryStaff(NotificationEventCodes.INQUIRY_FILES_ADDED, inquiry, ctx);
 }
 
@@ -204,7 +205,7 @@ export async function assignInquiry(inquiry: IClinicInquiry, input: Actor & {ass
     if (input.assignedTo) await assertClinicMember(inquiryCompanyId(inquiry), new ObjectId(input.assignedTo), ctx);
     inquiry.set("assignedTo", input.assignedTo ? new ObjectId(input.assignedTo) : undefined);
     record(inquiry, "assigned", input);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
     await notifyInquiryAssignee(inquiry, input.userId ? String(input.userId) : undefined, ctx);
 }
 
@@ -241,7 +242,7 @@ export async function convertInquiry(inquiry: IClinicInquiry, actor: Actor, ctx:
     inquiry.status = "converted";
     inquiry.closedAt = record(inquiry, "converted", actor);
     markResponded(inquiry, inquiry.closedAt);
-    await inquiry.save({session: ctx.session});
+    await saveAs(inquiry, ctx);
 }
 
 /**
@@ -295,7 +296,7 @@ export async function submitMedicalHistory(
         inquiry.set("medicalHistory", history);
         // Not a message: it has its own alert and history line, and the unread count stays the chat's (LV-17).
         await fulfilInfoRequests(inquiry, ["medical_history"], record(inquiry, "medical_history", {...input, now}), ctx);
-        await inquiry.save({session: ctx.session});
+        await saveAs(inquiry, ctx);
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_MEDICAL_HISTORY, inquiry, ctx);
     }
     for (const inquiry of chosen) {
@@ -303,7 +304,7 @@ export async function submitMedicalHistory(
         if (patient) await keepMedicalHistory(patient, history, ctx);
         inquiry.set("medicalHistory", history);
         record(inquiry, "medical_history", {...input, now});
-        await inquiry.save({session: ctx.session});
+        await saveAs(inquiry, ctx);
         await notifyInquiryStaff(NotificationEventCodes.INQUIRY_MEDICAL_HISTORY, inquiry, ctx);
     }
     return history;

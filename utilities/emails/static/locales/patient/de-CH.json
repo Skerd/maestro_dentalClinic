@@ -109,5 +109,11 @@
   "subjectTripChanged": "Ihr Besuch hat sich geändert — {companyName} ({number})",
   "preheaderTripChanged": "Ihre Praxis hat die Daten oder den Ablauf Ihres Aufenthalts geändert.",
   "introTripChanged": "{companyName} hat Ihren Besuch geändert.",
-  "closingTripChanged": "Öffnen Sie Ihre Anfrage und prüfen Sie die neuen Daten, bevor Sie Flüge oder Unterkunft buchen oder ändern."
+  "closingTripChanged": "Öffnen Sie Ihre Anfrage und prüfen Sie die neuen Daten, bevor Sie Flüge oder Unterkunft buchen oder ändern.",
+  "headingHistoryRequested": "Ihre Anamnese vor dem Besuch",
+  "subjectHistoryRequested": "{companyName} bittet um Ihre Anamnese",
+  "preheaderHistoryRequested": "Ein paar Fragen, die Ihr Zahnarzt vor der Behandlung braucht.",
+  "introHistoryRequested": "{companyName} bittet Sie, vor Ihrer Behandlung einige Gesundheitsfragen zu beantworten. Es dauert etwa zwei Minuten.",
+  "closingHistoryRequested": "Nur die Praxis sieht Ihre Antworten. Der Link funktioniert einmal.",
+  "ctaHistoryRequested": "Fragebogen ausfüllen"
 }

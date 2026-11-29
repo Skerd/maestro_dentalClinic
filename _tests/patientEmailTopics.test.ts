@@ -101,12 +101,12 @@ beforeEach(() => {
 });
 
 describe("patient emails on Kafka (D188)", () => {
-    it("publishes each of the 16 kinds on its own topic and sends nothing directly", async () => {
+    it("publishes each of the 17 kinds on its own topic and sends nothing directly", async () => {
         for (const kind of APPOINTMENT_KINDS) await dispatchPatientAppointmentEmail(appointment(kind));
         for (const kind of INQUIRY_KINDS) await dispatchPatientInquiryEmail(inquiry(kind));
 
         const keys = [...APPOINTMENT_KINDS.map((kind) => APPOINTMENT_EMAIL_TOPIC_BY_KIND[kind]), ...INQUIRY_KINDS.map((kind) => INQUIRY_EMAIL_TOPIC_BY_KIND[kind])];
-        expect(keys).toHaveLength(16);
+        expect(keys).toHaveLength(17);
         expect(published.map((p) => p.topic)).toEqual(keys.map((key) => `topic-${key}`));
         expect(published.map((p) => p.event.eventType)).toEqual(keys.map((key) => key.toLowerCase()));
         expect(published.map((p) => p.key)).toEqual([...APPOINTMENT_KINDS.map(() => "a1"), ...INQUIRY_KINDS.map(() => "i1")]);
@@ -124,8 +124,8 @@ describe("patient emails on Kafka (D188)", () => {
     it("starts one consumer per kind, each on its own topic and group", async () => {
         await startDentalClinicKafkaConsumers();
 
-        expect(specs).toHaveLength(16);
-        expect(new Set(specs.map((spec) => spec.topic)).size).toBe(16);
+        expect(specs).toHaveLength(17);
+        expect(new Set(specs.map((spec) => spec.topic)).size).toBe(17);
         expect(specs.every((spec) => spec.groupId === spec.topic?.replace("topic-", "group-"))).toBe(true);
     });
 });

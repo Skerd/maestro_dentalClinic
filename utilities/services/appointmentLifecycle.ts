@@ -1,3 +1,4 @@
+import {saveAs} from "./saveAs";
 import {ObjectId} from "mongodb";
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
@@ -39,7 +40,7 @@ export async function confirmAppointment(appointment: IAppointment, actor: Actor
     assertStatus(appointment, ["pending"], ctx.languageCode);
     appointment.status = "confirmed";
     appointment.timeline.push({event: "confirmed", at: actor.now ?? new Date(), by: byOf(actor.userId)});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
     await notifyPatient("confirmed", appointment, ctx);
 }
 
@@ -59,7 +60,7 @@ export async function cancelAppointment(appointment: IAppointment, input: Actor 
     appointment.cancellationReason = input.reason;
     appointment.manageTokenVersion += 1;
     appointment.timeline.push({event: "cancelled", at: now, by: byOf(input.userId), note: input.reason});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
     await notifyPatient("cancelled", appointment, ctx);
     if (input.by === "patient") await notifyClinicStaff(NotificationEventCodes.APPOINTMENT_CANCELLED, appointment, ctx);
 }
@@ -124,7 +125,7 @@ export async function rescheduleAppointment(
     appointment.reminderSentAt = undefined;
     appointment.manageTokenVersion += 1;
     appointment.timeline.push({event: "rescheduled", at: now, by: byOf(input.userId), note: moveNote(fromStart, start, location.timezone, fromDentist, practitioner.displayName)});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
     await notifyPatient("rescheduled", appointment, ctx);
     // Staff learn of a patient's own move, as of a new booking or a cancellation (DS-17).
     if (online) await notifyClinicStaff(NotificationEventCodes.APPOINTMENT_RESCHEDULED, appointment, ctx);
@@ -140,7 +141,7 @@ export async function correctAppointmentContact(appointment: IAppointment, input
     const phone = input.phone.trim();
     appointment.set("patient.email", email);
     appointment.set("patient.phone", phone);
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
     const folderId = nestedEntityToRef(appointment.patientRecord);
     if (folderId) await patientService.updateByIdOrThrow(folderId, {email, phone}, ctx);
 }
@@ -157,7 +158,7 @@ export async function markArrived(appointment: IAppointment, actor: Actor, ctx: 
     }
     appointment.status = "arrived";
     appointment.timeline.push({event: "arrived", at: now, by: byOf(actor.userId)});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
 }
 
 /** The visit happened. Allowed once it has started, or as soon as the patient has arrived. */
@@ -167,7 +168,7 @@ export async function completeAppointment(appointment: IAppointment, actor: Acto
     if (appointment.status === "confirmed" && now < appointment.startAt) throw apiValidationException("appointment_too_early_to_close", "", null, ctx.languageCode);
     appointment.status = "completed";
     appointment.timeline.push({event: "completed", at: now, by: byOf(actor.userId)});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
     // "How was your visit?", only to a patient who may review it (D202, DS-19); the review is left on the manage page.
     if (await isReviewEligible(nestedEntityToRef(appointment.company)!, appointment, ctx.session ?? undefined)) {
         await notifyPatient("visitCompleted", appointment, ctx);
@@ -183,5 +184,5 @@ export async function markNoShow(appointment: IAppointment, actor: Actor & {grac
     }
     appointment.status = "no_show";
     appointment.timeline.push({event: "no_show", at: now, by: byOf(actor.userId)});
-    await appointment.save({session: ctx.session});
+    await saveAs(appointment, ctx);
 }

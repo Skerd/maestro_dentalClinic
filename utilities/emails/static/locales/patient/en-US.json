@@ -109,5 +109,11 @@
   "subjectTripChanged": "Your visit has changed — {companyName} ({number})",
   "preheaderTripChanged": "Your clinic changed the dates or the plan of your stay.",
   "introTripChanged": "{companyName} has changed your visit.",
-  "closingTripChanged": "Open your case to see the new dates before you book or change flights and where you stay."
+  "closingTripChanged": "Open your case to see the new dates before you book or change flights and where you stay.",
+  "headingHistoryRequested": "Your medical history, before your visit",
+  "subjectHistoryRequested": "{companyName} asks for your medical history",
+  "preheaderHistoryRequested": "A few questions your dentist needs before treating you.",
+  "introHistoryRequested": "{companyName} asks you to answer a few health questions before your treatment. It takes about two minutes.",
+  "closingHistoryRequested": "Only the clinic sees your answers. The link works once.",
+  "ctaHistoryRequested": "Fill in the questionnaire"
 }

@@ -38,14 +38,14 @@ export class ClinicConfigService extends BaseCrudService<IClinicConfig, typeof C
         const existing = await this.findForCompany(companyId, options);
         if (existing) return existing;
 
-        // The first row of the platform's currency list (D160).
-        const currency = await Currency.findOne({}).sort({createdAt: 1}).select("_id").session(options.session ?? null);
+        // The company's country's currency, else the first of the platform's list (D212, D160).
+        const currency = await currencyService.defaultIdForCompany(companyId, {session: options.session});
         if (!currency) {
             throw apiValidationException("clinic_currency_not_configured", "", null, options.languageCode ?? "en-US");
         }
 
         try {
-            return await this.create({company: companyId, currency: currency._id}, options);
+            return await this.create({company: companyId, currency}, options);
         } catch (err: unknown) {
             // Race: another request created the singleton — re-read.
             const raced = await this.findForCompany(companyId, options);

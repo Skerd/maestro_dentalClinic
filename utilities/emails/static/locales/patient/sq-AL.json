@@ -109,5 +109,11 @@
   "subjectTripChanged": "Vizita juaj ka ndryshuar — {companyName} ({number})",
   "preheaderTripChanged": "Klinika juaj ndryshoi datat ose planin e qëndrimit tuaj.",
   "introTripChanged": "{companyName} ndryshoi vizitën tuaj.",
-  "closingTripChanged": "Hapni kërkesën tuaj për të parë datat e reja para se të rezervoni ose ndryshoni fluturimet dhe akomodimin."
+  "closingTripChanged": "Hapni kërkesën tuaj për të parë datat e reja para se të rezervoni ose ndryshoni fluturimet dhe akomodimin.",
+  "headingHistoryRequested": "Historia juaj mjekësore, para vizitës",
+  "subjectHistoryRequested": "{companyName} ju kërkon historinë mjekësore",
+  "preheaderHistoryRequested": "Disa pyetje që dentisti ka nevojë para trajtimit.",
+  "introHistoryRequested": "{companyName} ju kërkon t'u përgjigjeni disa pyetjeve për shëndetin para trajtimit. Zgjat rreth dy minuta.",
+  "closingHistoryRequested": "Vetëm klinika i sheh përgjigjet tuaja. Lidhja funksionon një herë.",
+  "ctaHistoryRequested": "Plotëso pyetësorin"
 }

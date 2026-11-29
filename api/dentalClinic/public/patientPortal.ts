@@ -1,3 +1,4 @@
+import {userService} from "@coreModule/database/schemas/user/user.service";
 import {companyTimeZoneOf} from "@coreModule/utilities/time/companyTimeZone";
 import {clinicReviewService} from "@dentalClinicModule/database/schemas/clinicReview/clinicReview.service";
 import ClinicConfig from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
@@ -369,6 +370,10 @@ router.post(
             },
             ctx,
         );
+        // The account keeps the first country the patient gave, so the next form starts there (D211).
+        if (created && contact.country) {
+            await userService.updateOne({_id: user._id, country: {$exists: false}}, {$set: {country: new ObjectId(contact.country)}}, {session});
+        }
         if (created) {
             const platform = await findPlatformCompany(languageCode);
             await notifyRequestSent(inquiries, {companyId: String(platform._id), name: platform.name}, ctx);

@@ -28,6 +28,7 @@ export const INQUIRY_EMAIL_TOPIC_BY_KIND: Record<InquiryMessageKind, TopicKey> =
     tripPlanned: "DENTAL_INQUIRY_TRIP_PLANNED_EMAIL",
     quoteExpiring: "DENTAL_INQUIRY_QUOTE_EXPIRING_EMAIL",
     tripChanged: "DENTAL_INQUIRY_TRIP_CHANGED_EMAIL",
+    historyRequested: "DENTAL_PATIENT_HISTORY_REQUESTED_EMAIL",
 };
 
 export function appointmentEmailEventType(kind: PatientMessageKind): string {

@@ -79,3 +79,24 @@ describe("a patient's date of birth (DS-40)", () => {
         expect((await create("2999-01-01")).status).toBe(400);
     }));
 });
+
+describe("the folder cards (TD-F176)", () => {
+    it("show the next visit and the quotes waiting, only to a role that may read them", () => asClinic(async () => {
+        await Promise.all([Appointment, TreatmentPlan].map((model) => model.collection.deleteMany({})));
+        const patient = await Patient.create({company: clinicId, number: "PT-7", firstName: "Arta", lastName: "Hoxha", preferredLanguage: "sq-AL", source: "phone"});
+        const soon = new Date(Date.now() + 86400000);
+        const later = new Date(Date.now() + 7 * 86400000);
+        await Appointment.collection.insertMany([soon, later, new Date(Date.now() - 86400000)].map((startAt, index) => ({
+            company: clinicId, patientRecord: patient._id, startAt, endAt: new Date(startAt.getTime() + 1800000), status: index === 2 ? "completed" : "confirmed", deletedAt: null,
+            idempotencyKey: `key-${index}`, number: `AP-${index}`,
+        })));
+        await TreatmentPlan.collection.insertMany(["sent", "sent", "draft"].map((status, index) => ({company: clinicId, patient: patient._id, status, deletedAt: null, number: `TP-${index}`, idempotencyKey: `plan-${index}`})));
+
+        const list = (caller: TestCaller) => request(app).post("/api/dentalClinic/patient").set(callerHeader(caller)).send({limit: 10, offset: 0});
+        const row = (await list(frontDesk)).body.data[0];
+        expect(row).toMatchObject({nextVisitAt: soon.toISOString(), openQuotes: 2});
+        const limited = (await list(patientsOnly)).body.data[0];
+        expect(limited.nextVisitAt).toBeUndefined();
+        expect(limited.openQuotes).toBeUndefined();
+    }));
+});

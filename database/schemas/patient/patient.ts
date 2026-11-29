@@ -55,6 +55,8 @@ export interface IPatient extends Document, IOwnershipPluginFields, ISoftDeleteP
     /** The patient's own portal (or clinic-site) account. One folder per account per clinic. */
     account?: IUser;
     medicalHistory?: IMedicalHistory;
+    /** Bumped when a questionnaire link is sent or used: only the newest, unused link opens (TD-B295). */
+    historyLinkVersion: number;
 }
 
 const PatientSchema = new Schema<IPatient>(
@@ -117,6 +119,7 @@ const PatientSchema = new Schema<IPatient>(
             dynamicTableConfiguration: {hideColumn: true, refDisplayKey: ["name", "surname"]},
         },
         medicalHistory: medicalHistoryField,
+        historyLinkVersion: {type: SchemaTypes.Number, audit: false, default: 0, permissions: NoWritePermission, dynamicTableConfiguration: {hideColumn: true, filterable: false}},
     },
     {accessMode: "loose"},
 );

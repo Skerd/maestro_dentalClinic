@@ -109,10 +109,11 @@ export async function allocatePractitioner(
         online: boolean;
         now: Date;
         excludeAppointmentId?: ObjectId;
+        anyTime?: boolean;
     },
     ctx: ClinicCtx,
 ): Promise<IPractitioner> {
-    const {companyId, config, service, location, practitionerId, start, online, now, excludeAppointmentId} = input;
+    const {companyId, config, service, location, practitionerId, start, online, now, excludeAppointmentId, anyTime} = input;
     const candidates = await eligiblePractitioners({companyId, serviceId: service._id, locationId: location._id, practitionerId, online, session: ctx.session});
     if (practitionerId && !candidates.length) throw apiValidationException("appointment_practitioner_not_eligible", "", null, ctx.languageCode);
 
@@ -120,7 +121,7 @@ export async function allocatePractitioner(
     for (const practitioner of ordered) {
         await lockPractitioner(practitioner._id, {companyId, session: ctx.session, languageCode: ctx.languageCode});
         const free = await isStartFree({
-            companyId, practitioner, location, service, rules: config, start, online, now, excludeAppointmentId, session: ctx.session,
+            companyId, practitioner, location, service, rules: config, start, online, now, excludeAppointmentId, anyTime, session: ctx.session,
         });
         if (free) return practitioner;
     }
@@ -156,6 +157,8 @@ export type CreateAppointmentInput = {
     source: "online" | "staff";
     /** The staff member booking it, named in the history (DS-14); online bookings have none. */
     createdBy?: ObjectId;
+    /** Staff only: outside the dentist's hours or in the past, still never over another visit (TD-B294). */
+    outsideHours?: boolean;
     /** Set for online bookings: the privacy notice the patient accepted. */
     consentAt?: Date;
     now?: Date;
@@ -172,9 +175,11 @@ export async function buildAppointment(input: CreateAppointmentInput, ctx: Clini
     const online = source === "online";
 
     const start = resolveStart(input.date, input.time, location, ctx.languageCode);
-    assertBookingWindow(start, config, {online, now, languageCode: ctx.languageCode});
+    const anyTime = !online && input.outsideHours === true;
+    // A visit recorded afterwards may be in the past; it then waits under "To close" like any other (D209).
+    if (!anyTime) assertBookingWindow(start, config, {online, now, languageCode: ctx.languageCode});
     const practitioner = await allocatePractitioner(
-        {companyId, config, service, location, practitionerId: input.practitionerId, start, online, now},
+        {companyId, config, service, location, practitionerId: input.practitionerId, start, online, now, anyTime},
         ctx,
     );
 

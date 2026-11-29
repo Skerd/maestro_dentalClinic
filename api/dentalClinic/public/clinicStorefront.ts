@@ -1,3 +1,9 @@
+import {linkMedicalHistoryFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/public/patientPortal/patientPortal.form.validators";
+import type {LinkMedicalHistoryFormType} from "armonia/src/modules/dentalClinic/api/dentalClinic/public/patientPortal/patientPortal.forms";
+import {keepMedicalHistory} from "@dentalClinicModule/utilities/services/patientRecords";
+import {buildMedicalHistory} from "@dentalClinicModule/utilities/services/inquiryLifecycle";
+import {patientService} from "@dentalClinicModule/database/schemas/patient/patient.service";
+import type {IPatient} from "@dentalClinicModule/database/schemas/patient/patient";
 import {Router} from "express";
 import {ObjectId} from "mongodb";
 import authMW, {type NotAuthenticatedMWType} from "@coreModule/utilities/middlewares/authMW";
@@ -44,8 +50,10 @@ import type {
     ClinicStorefrontProfile,
     PublicAppointmentResponse,
     RescheduledAppointmentResponse,
+    HistoryLinkResponse,
+    HistoryLinkSavedResponse,
 } from "armonia/src/modules/dentalClinic/api/dentalClinic/public/clinicStorefront/clinicStorefront.response.types";
-import {APPOINTMENT_LINK_PURPOSE} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
+import {APPOINTMENT_LINK_PURPOSE, PATIENT_HISTORY_LINK_PURPOSE} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/appointment/appointment.constants";
 import type {IClinicConfig} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig";
 import {clinicConfigService} from "@dentalClinicModule/database/schemas/clinicConfig/clinicConfig.service";
 import {type IAppointment} from "@dentalClinicModule/database/schemas/appointment/appointment";
@@ -399,6 +407,47 @@ router.post(
         );
         // Reviews show at once (D178), so the clinic hears of each one (DS-44).
         await notifyClinicStaff(NotificationEventCodes.CLINIC_REVIEW_NEW, appointment, {session, languageCode});
+        return {data: {saved: true}};
+    }),
+);
+
+/** The folder an emailed questionnaire link opens, if it is still the newest, unused one (TD-B295). */
+async function patientFromHistoryLink(token: string, company: ICompany, languageCode: string, session?: TransactionRequiredParams["session"]): Promise<IPatient> {
+    const payload = validateRecordAccessToken(token, PATIENT_HISTORY_LINK_PURPOSE, languageCode);
+    if (payload.companyId !== company._id.toString()) throw apiValidationException("link_no_longer_valid", "", null, languageCode);
+    const patient = await patientService.findOne({_id: new ObjectId(payload.recordId), company: company._id, deletedAt: null}, {session: session ?? undefined});
+    if (!patient || (patient.historyLinkVersion ?? 0) !== payload.version) throw apiValidationException("link_no_longer_valid", "", null, languageCode);
+    return patient;
+}
+
+/** Opens the emailed questionnaire: whom it is for, and nothing they answered before (health data stays behind login). */
+router.post(
+    "/medicalHistory/open",
+    authMW("public"),
+    rateLimiter({windowMs: 60000, max: 30, failClosed: true}),
+    validateFormZod(manageAppointmentFormSchema),
+    asyncHandler(async (params: PublicParams<ManageAppointmentFormType>): Promise<HistoryLinkResponse> => {
+        const {origin, languageCode, token} = params;
+        const company = await resolveCompanyByOrigin(origin, languageCode);
+        const patient = await patientFromHistoryLink(token, company, languageCode);
+        return {data: {firstName: patient.firstName, clinicName: company.name}};
+    }),
+);
+
+/** The questionnaire sent from the emailed link: saved to the folder, and the link stops working (TD-B295). */
+router.post(
+    "/medicalHistory",
+    authMW("public"),
+    rateLimiter({windowMs: 60000, max: 10, failClosed: true}),
+    transactionHandler(),
+    validateFormZod(linkMedicalHistoryFormSchema),
+    asyncHandler(async (params: TransactionRequiredParams & PublicParams<LinkMedicalHistoryFormType>): Promise<HistoryLinkSavedResponse> => {
+        const {origin, languageCode, token, session, logger} = params;
+        const company = await resolveCompanyByOrigin(origin, languageCode);
+        const patient = await patientFromHistoryLink(token, company, languageCode, session);
+        await keepMedicalHistory(patient, buildMedicalHistory(params, new Date(), languageCode), {session, logger, languageCode});
+        patient.historyLinkVersion = (patient.historyLinkVersion ?? 0) + 1;
+        await patient.save({session});
         return {data: {saved: true}};
     }),
 );

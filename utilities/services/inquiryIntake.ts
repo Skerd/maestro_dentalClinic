@@ -125,6 +125,7 @@ function inquiryRecord(input: {
     idempotencyKey: string;
     now: Date;
     requestGroup?: string;
+    sentFromSite?: boolean;
     accountId?: ObjectId;
     assignedTo?: ObjectId;
     consentVersion?: string;
@@ -135,6 +136,7 @@ function inquiryRecord(input: {
         company: input.companyId,
         number: inquiryNumber(now),
         ...(input.requestGroup ? {requestGroup: input.requestGroup} : {}),
+        ...(input.sentFromSite ? {sentFromSite: true} : {}),
         ...(input.accountId ? {account: input.accountId} : {}),
         source: input.source,
         status: "new",
@@ -213,6 +215,8 @@ export async function openPatientRequest(
                 idempotencyKey: `${input.idempotencyKey}:${clinicId}`,
                 now,
                 requestGroup,
+                // A request from a clinic's own site (a company scope) is followed up there (TD-B296).
+                sentFromSite: !!input.scope.companyId,
                 accountId: input.accountId,
                 consentVersion: input.consentVersion,
                 createdBy: input.accountId,

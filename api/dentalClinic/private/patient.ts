@@ -8,7 +8,7 @@ import {patientService} from "@dentalClinicModule/database/schemas/patient/patie
 import {patientToDTO, patientsToDTO} from "@dentalClinicModule/utilities/mappers/patient/patientMapper.dto";
 import {patientsToSelect} from "@dentalClinicModule/utilities/mappers/patient/patientMapper.select";
 import {patientNumber} from "@dentalClinicModule/utilities/services/patientRecords";
-import {patientHub} from "@dentalClinicModule/utilities/services/patientHub";
+import {patientHub, patientListFacts} from "@dentalClinicModule/utilities/services/patientHub";
 import {PatientActions} from "@dentalClinicModule/database/schemas/patient/patient.actions";
 
 export const basePath = "/api/dentalClinic/patient";
@@ -29,6 +29,11 @@ export const {router} = createCrudRouter({
     selectProjection: "_id number firstName lastName phone",
     defaultSort: {lastName: 1, firstName: 1},
     actions: PatientActions,
+    // Each card shows the next visit and the quotes waiting for an answer (TD-F176).
+    enrichList: async (docs, {company, actionUserCtx, languageCode}: any) => {
+        const facts = await patientListFacts(docs.map((doc) => doc._id), {companyId: company._id, actionUserCtx, languageCode});
+        return docs.map((doc) => ({...patientToDTO(doc), ...facts.get(String(doc._id))}));
+    },
     /** The sheet is the patient's hub: their appointments, quotes, trips and requests, and what they still owe. */
     enrichSingle: async (doc, {company, actionUserCtx, languageCode}: any) => ({
         ...patientToDTO(doc),

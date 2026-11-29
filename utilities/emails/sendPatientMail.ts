@@ -132,7 +132,7 @@ export function patientSmsText(data: PatientMessage): string {
     });
 }
 
-export type InquiryMessageKind = "requestSent" | "infoRequested" | "clinicMessage" | "declined" | "quoteReceived" | "planAccepted" | "depositPaid" | "tripPlanned" | "quoteExpiring" | "tripChanged";
+export type InquiryMessageKind = "requestSent" | "infoRequested" | "clinicMessage" | "declined" | "quoteReceived" | "planAccepted" | "depositPaid" | "tripPlanned" | "quoteExpiring" | "tripChanged" | "historyRequested";
 
 /** Copy suffix per kind: `subject{X}`, `heading{X}`, `preheader{X}`, `intro{X}`, `closing{X}`. */
 const INQUIRY_KIND_SUFFIX: Record<InquiryMessageKind, string> = {
@@ -146,6 +146,7 @@ const INQUIRY_KIND_SUFFIX: Record<InquiryMessageKind, string> = {
     tripPlanned: "TripPlanned",
     quoteExpiring: "QuoteExpiring",
     tripChanged: "TripChanged",
+    historyRequested: "HistoryRequested",
 };
 
 export type InquiryMessage = {
@@ -163,7 +164,7 @@ export type InquiryMessage = {
     /** Info request kinds, as `infoKind.<kind>` keys resolve them. */
     requested?: string[];
     note?: string;
-    /** The patient's case on the portal. */
+    /** The patient's case on the portal; for `historyRequested`, the questionnaire link on the clinic's site. */
     caseUrl: string;
 };
 
@@ -187,7 +188,8 @@ export async function sendInquiryMail(data: InquiryMessage): Promise<void> {
     const bodyInner = applyPlaceholders(readTemplate("body.html"), {
         intro: localized(strings, `intro${suffix}`, {companyName: escapeHtml(data.companyName)}),
         detailsSummary: rows.length ? summaryCardHtml(loc.summaryTitleInquiry ?? "", rows) : "",
-        cta: ctaButtonHtml(loc.caseLinkText ?? "", data.caseUrl, loc.fallbackLabel ?? ""),
+        // A kind with its own button text says what the link opens (the questionnaire, TD-B295); the rest open the case.
+        cta: ctaButtonHtml(loc[`cta${suffix}`] ?? loc.caseLinkText ?? "", data.caseUrl, loc.fallbackLabel ?? ""),
         closing: loc[`closing${suffix}`] ?? "",
         // The button already opens the case in the patient's account.
         account: "",

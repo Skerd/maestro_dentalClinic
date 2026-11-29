@@ -1,3 +1,5 @@
+import type {ObjectId} from "mongodb";
+import {companySiteUrl} from "@coreModule/utilities/marketing/portalCompanies";
 import type {ClientSession} from "mongoose";
 import {clientHostFor} from "@coreModule/environment";
 import {emitNotificationEvent} from "@coreModule/domain/notifications/notificationEventBus";
@@ -15,9 +17,13 @@ import {companyService} from "@coreModule/database/schemas/company/company.servi
 import {clinicAlertReceivers} from "./clinicAlertReceivers";
 type NotifyCtx = {session?: ClientSession | null; languageCode: string};
 
-/** The patient's case on the portal, behind their login. */
-export function patientCaseUrl(requestGroup: string): string {
-    return `${clientHostFor("portal")}/account?case=${encodeURIComponent(requestGroup)}`;
+/**
+ * The patient's case behind their login: on the clinic's own site when the request was sent from there, so the link
+ * keeps the clinic's brand and the session the patient signed in with (TD-B296); else on the portal.
+ */
+export function patientCaseUrl(requestGroup: string, site?: {_id: ObjectId; siteSlug?: string | null}): string {
+    const path = `/account?case=${encodeURIComponent(requestGroup)}`;
+    return site ? companySiteUrl(site, path) : `${clientHostFor("portal")}${path}`;
 }
 
 /** Where to write to a portal patient: the email they gave, else their account's. */
@@ -85,7 +91,7 @@ export async function notifyInquiryPatient(
     const requestGroup = inquiry.requestGroup;
     await runAfterCommit(ctx.session, async () => {
         const companyId = nestedEntityToRef(inquiry.company);
-        const [company, email] = await Promise.all([companyService.findById(companyId, {}, undefined, "name"), patientEmail(inquiry)]);
+        const [company, email] = await Promise.all([companyService.findById(companyId, {}, undefined, "name siteSlug"), patientEmail(inquiry)]);
         if (!company || !email) return;
         await dispatchPatientInquiryEmail({
             eventType: inquiryEmailEventType(kind),
@@ -100,9 +106,16 @@ export async function notifyInquiryPatient(
             fullName: `${inquiry.contact.firstName} ${inquiry.contact.lastName}`.trim(),
             number: inquiry.number,
             ...extra,
-            caseUrl: patientCaseUrl(requestGroup),
+            caseUrl: patientCaseUrl(requestGroup, inquiry.sentFromSite && companyId ? {_id: companyId, siteSlug: company.siteSlug} : undefined),
         });
     });
+}
+
+/** The clinic whose site a request was sent from, with its site address; none for a request from the portal. */
+function siteOf(inquiry: IClinicInquiry, clinics: {_id?: unknown; siteSlug?: string | null}[]): {_id: ObjectId; siteSlug?: string | null} | undefined {
+    const companyId = nestedEntityToRef(inquiry.company);
+    if (!inquiry.sentFromSite || !companyId) return undefined;
+    return {_id: companyId, siteSlug: clinics.find((clinic) => String(clinic._id) === String(companyId))?.siteSlug};
 }
 
 /** One confirmation for a request sent to several clinics, from the platform. */
@@ -116,7 +129,7 @@ export async function notifyRequestSent(
     const requestGroup = first.requestGroup;
     await runAfterCommit(ctx.session, async () => {
         const [clinics, email] = await Promise.all([
-            companyService.find({_id: {$in: inquiries.map((inquiry) => nestedEntityToRef(inquiry.company))}}, {}, undefined, "name", {name: 1}),
+            companyService.find({_id: {$in: inquiries.map((inquiry) => nestedEntityToRef(inquiry.company))}}, {}, undefined, "name siteSlug", {name: 1}),
             patientEmail(first),
         ]);
         if (!email) return;
@@ -132,7 +145,8 @@ export async function notifyRequestSent(
             email,
             fullName: `${first.contact.firstName} ${first.contact.lastName}`.trim(),
             clinics: clinics.map((clinic) => clinic.name),
-            caseUrl: patientCaseUrl(requestGroup),
+            // Sent from one clinic's site: the case opens there (TD-B296).
+            caseUrl: patientCaseUrl(requestGroup, siteOf(first, clinics)),
         });
     });
 }

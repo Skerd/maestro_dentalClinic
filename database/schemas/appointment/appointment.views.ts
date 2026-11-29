@@ -439,6 +439,16 @@ export const appointmentCreateFormView: ViewConfig = {
                     ],
                 },
                 {render: "#FormAlert", props: {message: "form.localTimeHint"}},
+                {
+                    // The confirm step for an emergency or a visit recorded afterwards (TD-B294, D209).
+                    render: "#Field",
+                    field: {
+                        name: "outsideHours",
+                        widget: "#Switch",
+                        label: "form.outsideHoursLabel",
+                        description: "form.outsideHoursDescription",
+                    },
+                },
             ],
         },
         {
