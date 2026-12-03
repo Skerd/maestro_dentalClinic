@@ -53,6 +53,7 @@ const ClinicServiceSchema = new Schema<IClinicService>(
         category: {type: SchemaTypes.String, enum: TREATMENT_CATEGORIES, required: true, default: "other"},
         perTooth: {type: SchemaTypes.Boolean, default: false},
         images: {
+            mediaKind: "image",
             type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
             default: [],
             refAllowlist: MediaSimpleSnippet,

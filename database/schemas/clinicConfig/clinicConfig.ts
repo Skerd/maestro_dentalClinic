@@ -140,6 +140,7 @@ const ClinicConfigSchema = new Schema<IClinicConfig>(
             dynamicTableConfiguration: {filterable: false, sortable: false, hideColumn: true},
         },
         gallery: {
+            mediaKind: "image",
             type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
             default: [],
             refAllowlist: MediaSimpleSnippet,

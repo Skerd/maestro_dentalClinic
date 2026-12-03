@@ -79,6 +79,7 @@ const PractitionerSchema = new Schema<IPractitioner>(
         },
         bio: {type: SchemaTypes.String, maxlength: PRACTITIONER_BIO_MAX, dynamicTableConfiguration: {hideColumn: true}},
         photo: {
+            mediaKind: "image",
             type: SchemaTypes.ObjectId,
             ref: "Media",
             refAllowlist: MediaSimpleSnippet,
