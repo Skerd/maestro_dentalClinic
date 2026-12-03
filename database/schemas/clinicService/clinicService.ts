@@ -59,6 +59,7 @@ const ClinicServiceSchema = new Schema<IClinicService>(
             dynamicTableConfiguration: {sortable: false, filterable: false, hideColumn: true},
         },
         videos: {
+            mediaKind: "video",
             type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
             default: [],
             refAllowlist: MediaSimpleSnippet,
