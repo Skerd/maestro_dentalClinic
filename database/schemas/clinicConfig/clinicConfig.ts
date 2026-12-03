@@ -66,6 +66,7 @@ export interface IClinicConfig extends Document, IOwnershipPluginFields, ISoftDe
     profileTexts: {locale: PatientLanguage; headline?: string; description?: string; warrantyPolicy?: string; travelInfo?: string}[];
     accreditations: {title: string; issuer?: string; year?: number}[];
     gallery: IMedia[];
+    galleryVideos: IMedia[];
     quoteValidityDays: number;
     quoteTerms?: string;
 }
@@ -139,6 +140,12 @@ const ClinicConfigSchema = new Schema<IClinicConfig>(
             dynamicTableConfiguration: {filterable: false, sortable: false, hideColumn: true},
         },
         gallery: {
+            type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
+            default: [],
+            refAllowlist: MediaSimpleSnippet,
+            dynamicTableConfiguration: {sortable: false, filterable: false, hideColumn: true},
+        },
+        galleryVideos: {
             type: [{type: SchemaTypes.ObjectId, ref: "Media"}],
             default: [],
             refAllowlist: MediaSimpleSnippet,

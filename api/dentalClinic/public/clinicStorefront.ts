@@ -110,6 +110,7 @@ function storefrontProfile(config: IClinicConfig, languageCode: string): ClinicS
         nearestAirport: config.nearestAirport,
         accreditations: (config.accreditations ?? []).map(({title, issuer, year}) => ({title, issuer, year})),
         gallery: publicMediaUrls(config.gallery),
+        galleryVideos: publicMediaUrls(config.galleryVideos),
     };
 }
 

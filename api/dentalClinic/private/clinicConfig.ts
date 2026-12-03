@@ -5,7 +5,7 @@ import {buildCreateDataFromSchemaDef, buildUpdateDataFromSchemaDef} from "@coreM
 import {apiValidationException} from "armonia/src/modules/core/helpers/exceptions";
 import {nestedEntityToRef} from "@coreModule/utilities/mappers/common.mapper";
 import {mediaUploadMW} from "@coreModule/utilities/middlewares/mediaUploadMW";
-import {CLINIC_GALLERY_MAX_ITEMS} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/clinicConfig.schema-def";
+import {CLINIC_GALLERY_MAX_ITEMS, CLINIC_GALLERY_VIDEOS_MAX} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/clinicConfig.schema-def";
 import {ClinicConfigSchemaDef} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/clinicConfig.schema-def";
 import {createClinicConfigFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/createClinicConfig.form.validator";
 import {editClinicConfigFormSchema} from "armonia/src/modules/dentalClinic/api/dentalClinic/private/clinicConfig/editClinicConfig.form.validator";
@@ -64,9 +64,9 @@ async function assertCurrencyChangeKeepsPrices(companyId: ObjectId, nextCurrency
 }
 
 const galleryUpload = mediaUploadMW({
-    fields: {gallery: CLINIC_GALLERY_MAX_ITEMS},
-    fieldMimeTypes: {gallery: ["image/jpeg", "image/png", "image/webp"]},
-    maxFileSize: 20 * 1024 * 1024,
+    fields: {gallery: CLINIC_GALLERY_MAX_ITEMS, galleryVideos: CLINIC_GALLERY_VIDEOS_MAX},
+    fieldMimeTypes: {gallery: ["image/jpeg", "image/png", "image/webp"], galleryVideos: ["video/mp4", "video/webm", "video/quicktime"]},
+    maxFileSize: 250 * 1024 * 1024,
 });
 
 export const basePath = "/api/dentalClinic/clinicConfig";

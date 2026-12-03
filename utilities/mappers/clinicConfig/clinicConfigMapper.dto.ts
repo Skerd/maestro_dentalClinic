@@ -45,6 +45,7 @@ export function clinicConfigToDTO(config: IClinicConfig): ClinicConfig {
         quoteValidityDays: config.quoteValidityDays ?? 30,
         quoteTerms: config.quoteTerms,
         gallery: config.gallery?.length ? config.gallery.map(mapMedia).filter((media) => media !== undefined) : undefined,
+        galleryVideos: config.galleryVideos?.length ? config.galleryVideos.map(mapMedia).filter((media) => media !== undefined) : undefined,
         ...mapSoftDeleteToDTO(config),
         ...mapOwnershipToDTO(config),
         ...mapLifeCycleToDTO(config),

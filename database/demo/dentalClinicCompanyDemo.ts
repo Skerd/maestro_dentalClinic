@@ -67,6 +67,7 @@ import {
     SERVICE_PHOTOS,
     SERVICE_PHOTO_SIZE,
     SERVICE_VIDEOS,
+    CLINIC_GALLERY_VIDEOS,
 } from "./dentalClinic.demo.media";
 
 const TIMEZONE = "Europe/Tirane";
@@ -389,6 +390,10 @@ export async function seedDentalClinicDemoData(
         );
         const clips = (urls: string[]) =>
             urls.flatMap((url) => videoIds.get(url) ?? []);
+        await ClinicConfig.updateOne(
+            {_id: created._id},
+            {$set: {galleryVideos: clips(CLINIC_GALLERY_VIDEOS)}},
+        );
 
         const serviceBySlug = new Map<string, IClinicService>();
         for (const service of services) {

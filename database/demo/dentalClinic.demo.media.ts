@@ -44,6 +44,9 @@ const CLIPS = {
 
 export const DEMO_VIDEO_URLS = Object.values(CLIPS);
 
+/** The clinic's own videos on its public profile: the treatment room and the tools. */
+export const CLINIC_GALLERY_VIDEOS = [CLIPS.chair, CLIPS.tools];
+
 /** Which clips each treatment shows on the booking site. */
 export const SERVICE_VIDEOS: Record<DemoServiceSlug, string[]> = {
     "check-up": [CLIPS.exam, CLIPS.tools],
